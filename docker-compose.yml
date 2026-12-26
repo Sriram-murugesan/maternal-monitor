@@ -1,0 +1,36 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports: ["6333:6333"]
+    volumes: [qdrant_data:/qdrant/storage]
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      DB_PATH: /data/maternal.db
+      N8N_INTAKE_WEBHOOK: http://n8n:5678/webhook/maternal-intake
+    ports: ["8000:8000"]
+    volumes: [api_data:/data]
+    depends_on: [qdrant]
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    ports: ["5678:5678"]
+    environment:
+      API_BASE: http://api:8000
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # workflows read API_BASE / INTERNAL_TOKEN via $env
+      N8N_WEBHOOK_URL: http://n8n:5678/       # resume URLs must be reachable from the api container
+      WEBHOOK_URL: http://n8n:5678/           # same, for n8n 1.x images
+      N8N_SECURE_COOKIE: "false"
+      GENERIC_TIMEZONE: UTC
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+
+volumes:
+  qdrant_data:
+  api_data:
+  n8n_data:

@@ -1,0 +1,9 @@
+.env
+backend/.venv/
+backend/var/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/data/raw/
+backend/data/corpus/
+graphify-out/

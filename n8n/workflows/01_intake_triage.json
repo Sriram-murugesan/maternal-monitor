@@ -1,0 +1,522 @@
+{
+  "name": "Maternal Intake & Agentic Triage",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Maternal intake & agentic triage\n\n1. Load patient context + deterministic red-flag rules\n2. RAG: semantic search of guideline corpus in Qdrant (Gemini embeddings)\n3. Gemini agent analyses case (tool calls: guideline search, history, BP trend)\n4. Safety floor: AI may escalate but never downgrade the rule level\n5. **low** -> AI chatbot reply\n6. **medium/high** -> physician review; execution **waits** until the physician decides in the dashboard (human-in-the-loop)",
+        "width": 520,
+        "height": 260
+      },
+      "id": "d916bbe1-9dd3-5b22-9fb7-9a3a787928cb",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Human-in-the-loop\nThe review stores `$execution.resumeUrl`. When a physician approves / edits / escalates in the dashboard, the API POSTs the decision to that URL and this execution continues.",
+        "width": 420,
+        "height": 160,
+        "color": 5
+      },
+      "id": "4f81ee09-9563-5828-a6eb-ccced5df9874",
+      "name": "Note: HITL",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1180,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "maternal-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "94559f0d-9363-5452-8f81-e92d7d1ce8d6",
+      "name": "Check-in Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "08d4c728-998b-5aaf-9d7c-ecde46fdd88c"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/context",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ submission_id: $json.body.submission_id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f866c546-7c4a-537e-91b9-2aa01ca38448",
+      "name": "Load Context + Red-flag Rules",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/retrieve",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.retrieval_query, k: 5 }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "02c473eb-0537-50d7-952c-2b2fe999ddd8",
+      "name": "RAG: Retrieve Guidelines (Qdrant)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/assess",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ submission_id: $('Load Context + Red-flag Rules').item.json.submission_id, guidelines: $json.results }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "bdddb68f-426c-5516-841a-06f9a9d0cb63",
+      "name": "Gemini Agent: Assess Risk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "95edf013-bcb9-5e78-97cf-f87ce39ebc2e",
+              "leftValue": "={{ $json.route }}",
+              "rightValue": "chatbot",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3e8563d4-4bab-5dbf-9d6a-e68b3d8cdbf7",
+      "name": "Route by Risk Level",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/route/chatbot",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ submission_id: $('Gemini Agent: Assess Risk').item.json.submission_id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "6d6c8f1e-d462-5c75-a115-2e16b611ba8a",
+      "name": "Low Risk: AI Chatbot Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -140
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'auto_responded', route: 'chatbot', level: $('Gemini Agent: Assess Risk').item.json.final_level }) }}",
+        "options": {}
+      },
+      "id": "9afbcbaa-e13f-5c00-a14f-29efaae7a60b",
+      "name": "Respond: Auto-answered",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/route/review",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ submission_id: $('Gemini Agent: Assess Risk').item.json.submission_id, resume_url: $execution.resumeUrl }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "2d3be21b-f775-5f16-a40e-ad7f321160a8",
+      "name": "Medium/High: Create Physician Review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        140
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pending_review', route: 'physician_review', review_id: $json.review_id, priority: $json.priority, level: $('Gemini Agent: Assess Risk').item.json.final_level }) }}",
+        "options": {}
+      },
+      "id": "3b2a5ce5-43ec-546b-98e8-b959893b4c60",
+      "name": "Respond: Pending Review",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "options": {}
+      },
+      "id": "9c4be747-e2d1-5d7c-a443-4ae6ddd32feb",
+      "name": "Wait for Physician Decision (HITL)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        140
+      ],
+      "webhookId": "0f0cea5c-f3e5-5b31-a055-8f487e3eaaff"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: 'sms', entity: 'review', review_id: $json.body.review_id, patient_id: $json.body.patient_id, decision: $json.body.decision, final_level: $json.body.final_level, physician: $json.body.physician }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "77812d95-b1d1-5f81-9220-55cb6ffb7f29",
+      "name": "Notify Patient (SMS)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        140
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "fd0cb0c3-0719-5fcd-931f-2eb84a3080a4",
+              "leftValue": "={{ $('Wait for Physician Decision (HITL)').item.json.body.decision }}",
+              "rightValue": "escalate",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "223f9a65-d94b-56c6-887f-393d15090298",
+      "name": "Escalated?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: 'pager', entity: 'review', review_id: $('Wait for Physician Decision (HITL)').item.json.body.review_id, patient_id: $('Wait for Physician Decision (HITL)').item.json.body.patient_id, message: 'Escalated maternal case - see dashboard' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "e51cbf50-a627-588b-a6ea-c99db67fb778",
+      "name": "Page On-call Obstetrician",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        60
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Check-in Webhook": {
+      "main": [
+        [
+          {
+            "node": "Load Context + Red-flag Rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Context + Red-flag Rules": {
+      "main": [
+        [
+          {
+            "node": "RAG: Retrieve Guidelines (Qdrant)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: Retrieve Guidelines (Qdrant)": {
+      "main": [
+        [
+          {
+            "node": "Gemini Agent: Assess Risk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Agent: Assess Risk": {
+      "main": [
+        [
+          {
+            "node": "Route by Risk Level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Risk Level": {
+      "main": [
+        [
+          {
+            "node": "Low Risk: AI Chatbot Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Medium/High: Create Physician Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Low Risk: AI Chatbot Reply": {
+      "main": [
+        [
+          {
+            "node": "Respond: Auto-answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Medium/High: Create Physician Review": {
+      "main": [
+        [
+          {
+            "node": "Respond: Pending Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond: Pending Review": {
+      "main": [
+        [
+          {
+            "node": "Wait for Physician Decision (HITL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Physician Decision (HITL)": {
+      "main": [
+        [
+          {
+            "node": "Notify Patient (SMS)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Patient (SMS)": {
+      "main": [
+        [
+          {
+            "node": "Escalated?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalated?": {
+      "main": [
+        [
+          {
+            "node": "Page On-call Obstetrician",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "tags": [],
+  "id": "00c60cd15e9d54"
+}

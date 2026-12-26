@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{TITLE}} · Maternal AI Monitor</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body data-role="{{ROLE}}">
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><span class="mark" data-icon="logo"></span>
+        <div><strong>Maternal AI Monitor</strong><small>{{TITLE}}</small></div></div>
+      <nav class="nav" id="nav" aria-label="Main"></nav>
+      <div class="bottom">
+        <div class="hint">Tip: press <b>1</b>–<b>5</b> to switch pages</div>
+        <div class="usercard"><div class="avatar" id="avatar"></div><div class="who"><b id="who-name"></b><span id="who-role"></span></div></div>
+        <div class="side-actions">
+          <button class="ghost" onclick="changePassword()" title="Change password" data-icon="key">Password</button>
+          <button class="ghost" onclick="logout()" title="Sign out" data-icon="logout">Sign out</button>
+        </div>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button class="ghost icon-only" id="menu-btn" aria-label="Menu" data-icon="menu"></button>
+        <div class="crumb" id="crumb"></div>
+        <div class="status-chips" id="sys-status"></div>
+      </header>
+      <div class="banner" data-icon="info">Synthetic data only · demonstration system, not for clinical use · AI output is decision support; physicians make final decisions.</div>
+      <main id="app"><div class="loading"><span class="spinner"></span></div></main>
+    </div>
+  </div>
+  <div id="drawer" class="drawer" hidden>
+    <div class="drawer-panel">
+      <button class="ghost icon-only close" id="drawer-close" aria-label="Close" data-icon="x"></button>
+      <div id="drawer-body"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="/static/icons.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

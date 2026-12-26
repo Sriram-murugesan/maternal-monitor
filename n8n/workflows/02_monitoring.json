@@ -1,0 +1,263 @@
+{
+  "name": "Maternal Patient Monitoring (Scheduled)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Continuous patient monitoring\nEvery 6 hours: missed check-ins, rising BP trends, overdue urgent reviews (SLA), due dates within 14 days. New alerts appear on the dashboard; high severity pages the care team.",
+        "width": 460,
+        "height": 180
+      },
+      "id": "30b80f16-1f9b-531e-9e2f-6c41715360f8",
+      "name": "Note: Monitoring",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "0f3c98b0-99c5-55ba-9088-ef4a71add9e5",
+      "name": "Every 6 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "98c1a159-660c-5a41-b4b5-2808c02b571a",
+      "name": "Run Scan Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/monitoring/scan",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "b3658d9c-7aad-57b7-be1a-842a693b3a47",
+      "name": "Population Monitoring Scan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "return ($input.first().json.new_alerts || []).map(a => ({ json: a }));"
+      },
+      "id": "d4add385-9df4-5457-ab0d-9506a775b222",
+      "name": "Split New Alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "56c36afe-cb17-54e2-98cc-5fa32d6826b6",
+              "leftValue": "={{ $json.severity }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "081dbd62-6626-57e0-bf13-4c551fd05f28",
+      "name": "High Severity?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: 'pager', entity: 'alert', alert_id: $json.alert_id, patient_id: $json.patient_id, kind: $json.kind, detail: $json.detail }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "40cf23dd-c2de-5e00-9150-18226f889040",
+      "name": "Page Care Team",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE }}/api/internal/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: 'nurse_worklist', entity: 'alert', alert_id: $json.alert_id, patient_id: $json.patient_id, kind: $json.kind, detail: $json.detail }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "99ab8c72-cd00-55d0-beeb-87e65359c9c8",
+      "name": "Queue Nurse Outreach",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Every 6 Hours": {
+      "main": [
+        [
+          {
+            "node": "Population Monitoring Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Scan Now": {
+      "main": [
+        [
+          {
+            "node": "Population Monitoring Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Population Monitoring Scan": {
+      "main": [
+        [
+          {
+            "node": "Split New Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split New Alerts": {
+      "main": [
+        [
+          {
+            "node": "High Severity?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Severity?": {
+      "main": [
+        [
+          {
+            "node": "Page Care Team",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue Nurse Outreach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [],
+  "id": "3ba97a9c32135e"
+}

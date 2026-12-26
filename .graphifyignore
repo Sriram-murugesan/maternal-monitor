@@ -1,0 +1,10 @@
+# graphify: keep the graph about the system's design, not its data or secrets
+.env
+backend/.venv/
+backend/var/
+backend/data/raw/
+backend/data/corpus/
+backend/data/guidelines_legacy/
+graphify-out/
+**/__pycache__/
+.pytest_cache/

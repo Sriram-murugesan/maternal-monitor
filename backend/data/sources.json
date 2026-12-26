@@ -1,0 +1,101 @@
+{
+  "_note": "Public maternal-health sources for the RAG knowledge base. Downloads are cached in data/raw/ and are for local retrieval with citation only. Check each document's own licence statement before redistributing text.",
+  "documents": [
+    {
+      "id": "who-anc-2016", "publisher": "WHO", "year": 2016, "topic": "antenatal care",
+      "title": "WHO recommendations on antenatal care for a positive pregnancy experience",
+      "iris_handle": "10665/250796", "prefer": "9789241549912-eng.pdf",
+      "landing": "https://iris.who.int/handle/10665/250796", "skip_pages": 10,
+      "licence": "WHO; CC BY-NC-SA 3.0 IGO (see document)"
+    },
+    {
+      "id": "who-preeclampsia-2011", "publisher": "WHO", "year": 2011, "topic": "hypertension",
+      "title": "WHO recommendations for prevention and treatment of pre-eclampsia and eclampsia",
+      "iris_handle": "10665/44703", "prefer": "9789241548335_eng.pdf",
+      "landing": "https://iris.who.int/handle/10665/44703", "skip_pages": 6,
+      "licence": "WHO; see copyright statement in document"
+    },
+    {
+      "id": "who-severe-htn-2018", "publisher": "WHO", "year": 2018, "topic": "hypertension",
+      "title": "WHO recommendations: drug treatment for severe hypertension in pregnancy",
+      "iris_handle": "10665/277234", "prefer": "9789241550437-eng.pdf",
+      "landing": "https://iris.who.int/handle/10665/277234", "skip_pages": 4,
+      "licence": "WHO; CC BY-NC-SA 3.0 IGO (see document)"
+    },
+    {
+      "id": "who-pph-2012", "publisher": "WHO", "year": 2012, "topic": "bleeding",
+      "title": "WHO recommendations for the prevention and treatment of postpartum haemorrhage",
+      "iris_handle": "10665/75411", "prefer": "9789241548502_eng.pdf",
+      "landing": "https://iris.who.int/handle/10665/75411", "skip_pages": 6,
+      "licence": "WHO; see copyright statement in document"
+    },
+    {
+      "id": "who-mcpc-2017", "publisher": "WHO", "year": 2017, "topic": "complications",
+      "title": "Managing complications in pregnancy and childbirth: a guide for midwives and doctors (2nd ed.)",
+      "iris_handle": "10665/255760", "prefer": "9789241565493-eng.pdf",
+      "landing": "https://iris.who.int/handle/10665/255760", "skip_pages": 14,
+      "licence": "WHO; CC BY-NC-SA 3.0 IGO (see document)"
+    },
+    {
+      "id": "who-ifa-2012", "publisher": "WHO", "year": 2012, "topic": "anaemia",
+      "title": "Guideline: daily iron and folic acid supplementation in pregnant women",
+      "iris_handle": "10665/77770", "prefer": "9789241501996_eng.pdf",
+      "landing": "https://iris.who.int/handle/10665/77770", "skip_pages": 6,
+      "licence": "WHO; see copyright statement in document"
+    },
+    {
+      "id": "who-postnatal-2022", "publisher": "WHO", "year": 2022, "topic": "postnatal care",
+      "title": "WHO recommendations on maternal and newborn care for a positive postnatal experience",
+      "iris_handle": "10665/352658", "prefer": "9789240045989-eng.pdf",
+      "landing": "https://iris.who.int/handle/10665/352658", "skip_pages": 12,
+      "licence": "WHO; CC BY-NC-SA 3.0 IGO (see document)"
+    },
+    {
+      "id": "nhm-sba-2010", "publisher": "NHM India (MoHFW)", "year": 2010, "topic": "antenatal care",
+      "title": "Guidelines for Antenatal Care and Skilled Attendance at Birth by ANMs/LHVs/SNs",
+      "url": "https://nhm.gov.in/images/pdf/programmes/maternal-health/guidelines/sba_guidelines_for_skilled_attendance_at_birth.pdf",
+      "skip_pages": 6, "licence": "Government of India (MoHFW/NHM) public document"
+    },
+    {
+      "id": "nhm-gdm-2014", "publisher": "NHM India (MoHFW)", "year": 2014, "topic": "diabetes",
+      "title": "National Guidelines for Diagnosis & Management of Gestational Diabetes Mellitus",
+      "url": "https://nhm.gov.in/New_Updates_2018/NHM_Components/RMNCH_MH_Guidelines/Gestational-Diabetes-Mellitus.pdf",
+      "skip_pages": 4, "licence": "Government of India (MoHFW/NHM) public document"
+    },
+    {
+      "id": "nhm-pmsma", "publisher": "NHM India (MoHFW)", "year": 2016, "topic": "high-risk pregnancy",
+      "title": "Pradhan Mantri Surakshit Matritva Abhiyan (PMSMA) guidelines",
+      "url": "https://nhm.gov.in/images/pdf/programmes/maternal-health/guidelines/Pradhan_Mantri_Surakshit_Matritva_Abhiyan.pdf",
+      "skip_pages": 2, "licence": "Government of India (MoHFW/NHM) public document"
+    },
+    {
+      "id": "nhm-cho-maternal", "publisher": "NHM India (MoHFW)", "year": 2022, "topic": "primary care",
+      "title": "Maternal Health booklet for Community Health Officers (Ayushman Bharat HWC)",
+      "url": "https://nhm.gov.in/New_Update-2022-23/MH/GUIDELINES-%20MH/CHO_Booklet_%20Maternal_Health-English.pdf",
+      "skip_pages": 4, "licence": "Government of India (MoHFW/NHM) public document"
+    },
+    {
+      "id": "nhsrc-cho-pregnancy-manual", "publisher": "NHSRC India (MoHFW)", "year": 2021, "topic": "primary care",
+      "title": "Care During Pregnancy and Childbirth: Training Manual for CHO at AB-HWC",
+      "url": "https://nhsrcindia.org/sites/default/files/2021-12/Care%20During%20Pregnancy%20and%20Childbirth%20Training%20Manual%20for%20CHO%20at%20AB-HWC.pdf",
+      "skip_pages": 8, "licence": "Government of India (NHSRC/MoHFW) public document"
+    }
+  ],
+  "pubmed": {
+    "per_query": 12,
+    "_filter": "Applied to every query: systematic reviews / meta-analyses / guidelines, English, with abstract, 2015-2026",
+    "queries": [
+      {"id": "preeclampsia", "topic": "hypertension", "term": "(pre-eclampsia[ti] OR preeclampsia[ti] OR hypertensive disorders of pregnancy[ti]) AND (systematic review[pt] OR meta-analysis[pt] OR practice guideline[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "bp-telemonitoring", "topic": "remote monitoring", "term": "(telemonitoring[tiab] OR remote monitoring[tiab] OR home blood pressure[tiab] OR mHealth[tiab]) AND (pregnan*[tiab] OR antenatal[tiab] OR postpartum[tiab]) AND (systematic review[pt] OR meta-analysis[pt] OR review[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "gdm", "topic": "diabetes", "term": "gestational diabetes[ti] AND (management[tiab] OR screening[tiab] OR diagnosis[tiab]) AND (systematic review[pt] OR meta-analysis[pt] OR practice guideline[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "anaemia", "topic": "anaemia", "term": "(anemia[ti] OR anaemia[ti]) AND (pregnan*[ti] OR maternal[ti]) AND (systematic review[pt] OR meta-analysis[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "fetal-movement", "topic": "fetal movement", "term": "(decreased fetal movement*[tiab] OR reduced fetal movement*[tiab] OR stillbirth prevention[tiab]) AND (systematic review[pt] OR meta-analysis[pt] OR review[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "pph", "topic": "bleeding", "term": "(postpartum haemorrhage[ti] OR postpartum hemorrhage[ti] OR antepartum haemorrhage[ti]) AND (systematic review[pt] OR meta-analysis[pt] OR practice guideline[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "preterm", "topic": "preterm labour", "term": "(preterm labor[ti] OR preterm labour[ti] OR preterm prelabour rupture[ti] OR PPROM[ti]) AND (systematic review[pt] OR meta-analysis[pt] OR practice guideline[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "maternal-sepsis", "topic": "infection", "term": "(maternal sepsis[tiab] OR urinary tract infection[ti] OR pyelonephritis[ti]) AND pregnan*[tiab] AND (systematic review[pt] OR meta-analysis[pt] OR review[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "perinatal-mental-health", "topic": "mental health", "term": "(perinatal depression[ti] OR antenatal depression[ti] OR postpartum depression[ti] OR perinatal mental health[ti]) AND (systematic review[pt] OR meta-analysis[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "india-maternal", "topic": "india", "term": "(maternal health[tiab] OR antenatal care[tiab] OR high-risk pregnancy[tiab] OR maternal mortality[tiab]) AND India[ti] AND (systematic review[pt] OR meta-analysis[pt] OR review[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"},
+      {"id": "india-anaemia-gdm", "topic": "india", "term": "(anaemia[tiab] OR anemia[tiab] OR gestational diabetes[tiab] OR hypertensive disorders[tiab]) AND pregnan*[tiab] AND India[ti] AND (systematic review[pt] OR meta-analysis[pt]) AND hasabstract AND english[la] AND 2015:2026[dp]"}
+    ]
+  }
+}

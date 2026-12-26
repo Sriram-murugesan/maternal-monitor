@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Maternal AI Monitor</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="login-page" data-role="patient">
+  <div class="card login-card">
+    <div class="brand"><span class="mark" data-icon="logo"></span>
+      <div><strong>Maternal AI Monitor</strong><small>Sign in to your portal</small></div></div>
+    <div class="role-tabs" role="tablist" aria-label="Portal">
+      <button type="button" data-role="patient" data-icon="heart">Patient</button>
+      <button type="button" data-role="nurse" data-icon="clipboard">Nurse</button>
+      <button type="button" data-role="doctor" data-icon="steth">Doctor</button>
+      <button type="button" data-role="admin" data-icon="shield">Admin</button>
+    </div>
+    <div class="role-hint" id="role-hint"></div>
+    <form id="login-form" autocomplete="on">
+      <div class="field"><label for="u">Username</label><div class="input-icon" data-icon="user"><input id="u" name="username" autocomplete="username" required autofocus></div></div>
+      <div class="field"><label for="p">Password</label><div class="input-icon" data-icon="lock"><input id="p" name="password" type="password" autocomplete="current-password" required></div></div>
+      <div id="err" class="login-error" role="alert" hidden></div>
+      <button class="primary big" id="go" type="submit" style="width:100%;justify-content:center">Sign in</button>
+    </form>
+    <div class="login-foot" data-icon="info"><span>Demo logins are in <code>backend/var/demo-credentials.txt</code>. Forgot your password? Ask your administrator.</span></div>
+  </div>
+  <script src="/static/icons.js"></script>
+  <script>
+    hydrateIcons();
+    const hints = {
+      patient: ["heart", "Daily check-ins, chat with the AI assistant, messages from your care team."],
+      nurse: ["clipboard", "Patient worklist, alerts and recording vitals."],
+      doctor: ["steth", "Review AI-flagged cases: approve, edit or escalate."],
+      admin: ["shield", "User accounts, patient registration and audit trail."],
+    };
+    const setRole = (r) => {
+      document.querySelectorAll(".role-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.role === r));
+      document.body.dataset.role = r;
+      document.getElementById("role-hint").innerHTML = icon("info", "sm") + "<span>" + hints[r][1] + "</span>";
+    };
+    document.querySelectorAll(".role-tabs button").forEach((b) => (b.onclick = () => { setRole(b.dataset.role); document.getElementById("u").focus(); }));
+    setRole("patient");
+    document.getElementById("login-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("err"), go = document.getElementById("go");
+      err.hidden = true; go.disabled = true; go.innerHTML = '<span class="spinner"></span> Signing in…';
+      try {
+        const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: document.getElementById("u").value.trim(), password: document.getElementById("p").value }) });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.detail || "Sign-in failed");
+        location.href = body.redirect;  // the server picks the portal from the account's role
+      } catch (ex) {
+        err.innerHTML = icon("alert", "sm") + "<span></span>"; err.lastChild.textContent = ex.message; err.hidden = false;
+        go.disabled = false; go.textContent = "Sign in";
+      }
+    };
+  </script>
+</body>
+</html>
