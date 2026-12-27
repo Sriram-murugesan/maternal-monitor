@@ -1,14 +1,44 @@
-# Karu - Maternal AI Monitor
+<p align="center">
+  <img src="docs/karu-logo.png" alt="Karu logo: a pregnant woman looking up at a crescent moon" width="140">
+</p>
 
-An agentic AI maternal-healthcare monitoring system. It uses **n8n** for orchestration, **RAG** over a guideline corpus, the **Gemini API** for the agent and embeddings, and **Qdrant** as the vector database.
+<h1 align="center">Karu</h1>
 
-Patients submit vitals and symptoms. The system then:
-- retrieves relevant guideline passages;
-- runs a Gemini agent over the case;
-- sends **low-risk** cases to an AI chatbot reply;
-- holds **medium/high-risk** cases for **physician approval**. n8n pauses until a physician approves, edits or escalates.
+<p align="center"><b>Watching over mothers between visits.</b><br>
+An AI care companion that spots pregnancy warning signs early and puts a doctor in the loop before anything clinical reaches the mother.</p>
 
-> ⚠️ **Synthetic patient data only, not for clinical use.** All patients, names, phone numbers and readings are made up. The knowledge base comes from real public guidelines (WHO, NHM India) and PubMed abstracts, but the triage thresholds in `rules.py` have not been clinically validated.
+<p align="center">
+  <i>Prototype · synthetic data only · not for clinical use</i>
+</p>
+
+---
+
+Pre-eclampsia, bleeding and reduced fetal movement often show warning signs days before they become emergencies, but between antenatal visits nobody is watching. **Karu** (கரு, "embryo / womb") closes that gap:
+
+- 🤰 **Mothers check in** in a minute: blood pressure, baby's movements, how they feel.
+- 📚 **AI reads it against real guidelines** (WHO, India's NHM, PubMed) and cites every source.
+- 🚦 **Low risk** gets a warm, guideline-grounded reply. **Medium/high risk** goes to a **doctor, who decides** before anything is sent.
+- 🛡️ **Safety first:** hard clinical rules can never be lowered by the AI, and danger signs typed in chat skip the AI and go straight to a doctor.
+- 👩‍⚕️ **Portals for every role** (patient, nurse, doctor, admin) with a full audit trail.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/02-patient-home.png" alt="Patient home: daily check-in and AI answer with guideline sources"><br><sub><b>Mother:</b> daily check-in and cited answers</sub></td>
+    <td width="50%"><img src="docs/screenshots/04-doctor-review.png" alt="Doctor review: red flags, AI assessment, rules vs AI risk"><br><sub><b>Doctor:</b> red flags, AI assessment, one-click decision</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/03-doctor-overview.png" alt="Doctor overview: urgent reviews, alerts and risk across patients"><br><sub><b>Doctor overview:</b> urgent cases first</sub></td>
+    <td><img src="docs/screenshots/08-patient-record.png" alt="Patient record: blood pressure trend crossing thresholds"><br><sub><b>Patient record:</b> BP trend against 140/90/160 thresholds</sub></td>
+  </tr>
+</table>
+
+**🤝 Looking for partners.** Karu is a working prototype. We're looking for **obstetricians, hospitals and maternal-health NGOs in India** to help validate the clinical rules and run a pilot. Open an issue or reach out.
+
+> ⚠️ **Synthetic patient data only, not for clinical use.** All patients, names, phone numbers and readings are made up. The knowledge base comes from real public guidelines (WHO, NHM India) and PubMed abstracts, but the triage thresholds in `rules.py` have not been clinically validated. Karu is not a medical device.
+
+## How it works
+
+Karu is an agentic system: **n8n** orchestrates the workflow, **RAG** retrieves guideline passages from **Qdrant**, a **Gemini** agent assesses each case with tool calls, and **human-in-the-loop** approval pauses the workflow until a physician approves, edits or escalates.
 
 ## Architecture
 
