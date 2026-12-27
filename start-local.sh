@@ -5,6 +5,9 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 N8N_DIR="${N8N_DIR:-$HOME/.local/share/n8n-local}"
 TOKEN="$(grep -E '^INTERNAL_TOKEN=' "$ROOT/.env" 2>/dev/null | cut -d= -f2- || true)"
 TOKEN="${TOKEN:-dev-internal-token}"
+# Keep the embedding model out of /tmp so it survives reboots/cleanup (gitignored via backend/var/).
+export FASTEMBED_CACHE_PATH="${FASTEMBED_CACHE_PATH:-$ROOT/backend/var/fastembed_cache}"
+mkdir -p "$FASTEMBED_CACHE_PATH"
 
 (
   cd "$N8N_DIR"
