@@ -1,4 +1,4 @@
-# Maternal AI Monitor — Claude context
+# Karu (Maternal AI Monitor) - Claude context
 
 Agentic maternal-healthcare monitoring demo: patients submit vitals/symptoms → rules engine + RAG (WHO / NHM / PubMed guidelines) + Gemini agent assess risk → n8n orchestrates routing → low risk goes to an AI chatbot reply, medium/high goes to physician review (human-in-the-loop). **Synthetic patient data only.**
 

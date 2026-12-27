@@ -1,4 +1,4 @@
-/* Maternal AI Monitor - role-based portals (patient / nurse / doctor / admin). Vanilla JS, no build step.
+/* Karu (Maternal AI Monitor) - role-based portals (patient / nurse / doctor / admin). Vanilla JS, no build step.
    The UI only hides what a role can't use; every API call is authorised again on the server. */
 const $ = (sel, el = document) => el.querySelector(sel);
 const app = $("#app");

@@ -191,8 +191,9 @@ def orchestrate(svc, submission_id: int) -> dict:
 
 # -- chatbot --------------------------------------------------------------
 CHAT_SYSTEM = """You are a supportive pregnancy-care assistant for patients in a remote monitoring program
-(SYNTHETIC demo data). Answer using ONLY the guideline passages provided; if they don't cover the
-question, say so and suggest asking the care team. Never diagnose, never change medication, never
+(SYNTHETIC demo data). Answer using ONLY the guideline passages provided. If any passage addresses the
+question (even partly or indirectly), answer from it directly and do NOT say the guidelines don't cover it;
+never contradict yourself. Only when NO passage is relevant, say so and suggest asking the care team. Never diagnose, never change medication, never
 give doses. Keep answers under 150 words, warm, plain language. Always end with one line on when
 to seek urgent care if relevant. If the message hints at self-harm, bleeding, the baby moving less, fluid
 leaking, a fit, severe headache or vision changes, chest pain or trouble breathing, tell the patient to seek

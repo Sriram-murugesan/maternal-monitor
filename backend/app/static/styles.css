@@ -1,4 +1,4 @@
-/* Maternal AI Monitor - calm, neutral UI with one muted accent per portal. */
+/* Karu (Maternal AI Monitor) - calm, neutral UI with one muted accent per portal. */
 :root {
   --bg: #f6f6f3; --panel: #ffffff; --subtle: #f2f1ed; --ink: #1d2025; --muted: #666a72; --faint: #6f737b; --line: #e6e5e0;
   --accent: #4f56b8; --accent-soft: #eeeffa; --accent-ink: #ffffff;
@@ -327,3 +327,10 @@ svg.chart text { font-size: 10px; fill: var(--faint); }
                 linear-gradient(to right, rgba(0,0,0,.08), transparent) left / 10px 100% no-repeat scroll,
                 linear-gradient(to left, rgba(0,0,0,.08), transparent) right / 10px 100% no-repeat scroll; }
 }
+
+/* Karu logo: the hand-drawn mother-and-moon sketch, tinted with the portal accent colour. */
+.brand .karu-logo { width: 36px; height: 36px; flex: none; background: var(--accent);
+  -webkit-mask: url(/static/karu-logo.png) center / contain no-repeat;
+          mask: url(/static/karu-logo.png) center / contain no-repeat; }
+.login-card .brand .karu-logo { width: 56px; height: 56px; }
+.login-card .brand strong { font-size: 20px; letter-spacing: .02em; }

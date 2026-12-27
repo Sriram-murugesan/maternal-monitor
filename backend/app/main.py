@@ -184,7 +184,7 @@ def gestational_weeks(lmp: str | None, on: date | None = None) -> float | None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     svc = Services(settings or Settings())
     svc.rag.ensure_ingested()
-    app = FastAPI(title="Maternal AI Monitor", version="1.0",
+    app = FastAPI(title="Karu - Maternal AI Monitor", version="1.0",
                   description="Agentic maternal-health monitoring demo (synthetic data only).")
     app.state.svc = svc
     if (svc.settings.internal_token or "") in ("", "dev-internal-token", "change-me") \

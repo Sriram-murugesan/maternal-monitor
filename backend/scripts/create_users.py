@@ -43,7 +43,7 @@ def ensure_users(db: Database, settings: Settings, rotate: bool = False) -> Path
     lines, changed = [], []
     for username, role, name, *pid in wanted:
         existing = db.one("SELECT * FROM users WHERE username = ?", (username,))
-        password = auth.generate_password() + "9"
+        password = auth.generate_password()
         if existing and not rotate:
             lines.append((role, username, known.get(username, "(unchanged)"), name))
             continue

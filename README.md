@@ -1,4 +1,4 @@
-# Maternal AI Monitor
+# Karu - Maternal AI Monitor
 
 An agentic AI maternal-healthcare monitoring system. It uses **n8n** for orchestration, **RAG** over a guideline corpus, the **Gemini API** for the agent and embeddings, and **Qdrant** as the vector database.
 
