@@ -1,21 +1,25 @@
 """FastAPI application: dashboard API, patient portal API, and internal endpoints for n8n."""
 from __future__ import annotations
 
+import hmac
 import logging
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from . import agent, auth, rules, workflow
 from .config import Settings
 from .db import Database, now_iso
 from .llm import GeminiLLM
 from .rag import GuidelineStore
+
+log = logging.getLogger(__name__)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 STATIC = Path(__file__).parent / "static"
@@ -43,8 +47,23 @@ class SubmissionIn(BaseModel):
     glucose: int | None = Field(None, ge=20, le=600)
     weight_kg: float | None = Field(None, ge=30, le=250)
     fetal_movement: Literal["normal", "reduced", "absent", "not_yet_felt"] | None = None
-    symptoms: list[str] = []
+    symptoms: list[str] = Field([], max_length=30)
     notes: str | None = Field(None, max_length=2000)
+
+    @field_validator("symptoms")
+    @classmethod
+    def _dedupe(cls, v: list[str]) -> list[str]:
+        return list(dict.fromkeys(v))
+
+    @model_validator(mode="after")
+    def _sane(self):
+        if self.systolic is not None and self.diastolic is not None and self.diastolic >= self.systolic:
+            raise ValueError("diastolic must be lower than systolic")
+        vitals = (self.systolic, self.diastolic, self.heart_rate, self.temperature, self.spo2, self.glucose,
+                  self.weight_kg, self.fetal_movement)
+        if all(v is None for v in vitals) and not self.symptoms and not (self.notes or "").strip():
+            raise ValueError("a check-in needs at least one reading, symptom or note")
+        return self
 
 
 class DecisionIn(BaseModel):
@@ -56,6 +75,13 @@ class DecisionIn(BaseModel):
 
 class ChatIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("message")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("message is empty")
+        return v.strip()
 
 
 class LoginIn(BaseModel):
@@ -93,7 +119,39 @@ class PatientIn(BaseModel):
     phone: str | None = Field(None, max_length=30)
     assigned_physician: str | None = Field(None, max_length=80)
     create_login: bool = True
+
+    @model_validator(mode="after")
+    def _sane(self):
+        weeks = (date.today() - self.lmp_date).days / 7
+        if not 0 <= weeks <= 42:
+            raise ValueError("lmp_date must be within the last 42 weeks (an ongoing pregnancy)")
+        if self.baseline_sbp and self.baseline_dbp and self.baseline_dbp >= self.baseline_sbp:
+            raise ValueError("baseline diastolic must be lower than baseline systolic")
+        return self
     username: str | None = Field(None, min_length=3, max_length=40, pattern=r"^[A-Za-z0-9._-]+$")
+
+
+class NotifyIn(BaseModel):
+    channel: Literal["sms", "email", "pager", "push", "nurse_worklist"] = "sms"
+    entity: Literal["review", "alert", "submission"] = "review"
+    review_id: int | None = None
+    alert_id: int | None = None
+    submission_id: int | None = None
+    patient_id: str | None = Field(None, max_length=20)
+    decision: str | None = Field(None, max_length=20)
+    final_level: str | None = Field(None, max_length=10)
+    kind: str | None = Field(None, max_length=40)
+    severity: str | None = Field(None, max_length=10)
+    message: str | None = Field(None, max_length=1000)
+    to: str | None = Field(None, max_length=80)
+    physician: str | None = Field(None, max_length=80)
+    detail: str | None = Field(None, max_length=500)
+
+    @model_validator(mode="after")
+    def _target(self):
+        if not (self.review_id or self.alert_id or self.submission_id):
+            raise ValueError("one of review_id, alert_id or submission_id is required")
+        return self
 
 
 class SubmissionRef(BaseModel):
@@ -118,7 +176,8 @@ class ReviewIn(BaseModel):
 def gestational_weeks(lmp: str | None, on: date | None = None) -> float | None:
     if not lmp:
         return None
-    return round(((on or date.today()) - date.fromisoformat(lmp)).days / 7, 1)
+    weeks = round(((on or date.today()) - date.fromisoformat(lmp)).days / 7, 1)
+    return weeks if 0 <= weeks <= 45 else None  # impossible values count as unknown (rules then act conservatively)
 
 
 # ---- app factory ---------------------------------------------------------
@@ -128,9 +187,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Maternal AI Monitor", version="1.0",
                   description="Agentic maternal-health monitoring demo (synthetic data only).")
     app.state.svc = svc
+    if (svc.settings.internal_token or "") in ("", "dev-internal-token", "change-me") \
+            or len(svc.settings.internal_token) < 16:
+        log.warning("INTERNAL_TOKEN is a default or short value - set a long random one in .env")
+
+    CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+           "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+           "form-action 'self'; frame-ancestors 'none'")
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if not request.url.path.startswith(("/docs", "/redoc")):
+            response.headers.setdefault("Content-Security-Policy", CSP)
+        if request.url.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        # Same shape as FastAPI's default, minus the echoed input (it can contain passwords).
+        detail = [{k: v for k, v in e.items() if k in ("type", "loc", "msg")} for e in exc.errors()]
+        return JSONResponse({"detail": detail}, status_code=422)
 
     def internal(x_internal_token: str = Header("")):
-        if x_internal_token != svc.settings.internal_token:
+        if not hmac.compare_digest(x_internal_token.encode(), (svc.settings.internal_token or "").encode()):
             raise HTTPException(401, "invalid internal token")
 
     def current_user(request: Request) -> dict:
@@ -196,10 +280,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/auth/change-password")
     def change_password(body: PasswordChangeIn, request: Request, user: dict = Depends(current_user)):
+        auth.check_not_locked(svc.db, user["username"])
         if not auth.verify_password(body.current_password, user["password_hash"]):
+            auth._record_fail(user["username"])
             raise HTTPException(400, "current password is incorrect")
         try:
-            auth.validate_password(body.new_password)
+            auth.validate_password(body.new_password, username=user["username"], current=body.current_password)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         svc.db.update("users", user["id"], {"password_hash": auth.hash_password(body.new_password)})
@@ -313,6 +399,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         p = svc.db.patient(patient_id)
         if not p:
             raise HTTPException(404, "patient not found")
+        if (p.get("status") or "active") != "active":
+            raise HTTPException(409, "patient is not active in the monitoring program")
         unknown = [s for s in body.symptoms if s not in rules.SYMPTOMS]
         if unknown:
             raise HTTPException(422, f"unknown symptom codes: {unknown}")
@@ -336,6 +424,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         s = svc.db.submission(submission_id)
         if not s:
             raise HTTPException(404, "submission not found")
+        if user["role"] == "patient" and s["patient_id"] != user["patient_id"]:
+            raise HTTPException(404, "submission not found")  # same answer as a missing id: no enumeration
         auth.ensure_patient_access(user, s["patient_id"])
         if user["role"] == "patient":  # patients see processing status only, not the internal assessment
             return {"submission": {"id": s["id"], "status": s["status"], "route": s["route"]}}
@@ -387,13 +477,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/alerts/{alert_id}/ack")
     def ack(alert_id: int, user: dict = Depends(clinician)):
+        row = svc.db.one("SELECT id, acknowledged FROM alerts WHERE id = ?", (alert_id,))
+        if not row:
+            raise HTTPException(404, "alert not found")
+        if row["acknowledged"]:
+            return {"ok": True, "already": True}
         svc.db.update("alerts", alert_id, {"acknowledged": 1})
         svc.db.audit(auth.actor(user), "alert_ack", "alert", alert_id)
         return {"ok": True}
 
     @app.post("/api/monitoring/scan")
     def scan(user: dict = Depends(staff)):
-        return workflow.monitoring_scan(svc)
+        result = workflow.monitoring_scan(svc)
+        if user["role"] == "admin":  # admins see that the scan ran, not the clinical details
+            return {"scanned_at": result["scanned_at"], "new_alert_count": len(result["new_alerts"])}
+        return result
 
     @app.get("/api/audit")
     def audit(limit: int = 100, user: dict = Depends(require("admin"))):
@@ -412,11 +510,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/admin/users", status_code=201)
     def add_user(body: UserIn, user: dict = Depends(admin)):
-        password = body.password or auth.generate_password() + "9"
+        password = body.password or auth.generate_password()
         try:
             uid = auth.create_user(svc.db, body.username, password, body.role, body.display_name, body.patient_id)
         except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
+            msg = str(exc)
+            raise HTTPException(409 if "already" in msg else 422, msg) from exc
         svc.db.audit(auth.actor(user), "user_created", "user", uid, {"username": body.username, "role": body.role})
         return {"id": uid, "username": body.username, "role": body.role,
                 "temporary_password": None if body.password else password}
@@ -431,6 +530,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         changes = {k: (int(v) if isinstance(v, bool) else v) for k, v in body.model_dump().items() if v is not None}
         if changes:
             svc.db.update("users", user_id, changes)
+            if body.active is True:
+                auth.clear_fails(target["username"])
             if body.active is False:
                 svc.db.conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
                 svc.db.conn.commit()
@@ -441,8 +542,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def reset_password(user_id: int, user: dict = Depends(admin)):
         if not svc.db.one("SELECT id FROM users WHERE id = ?", (user_id,)):
             raise HTTPException(404, "user not found")
-        password = auth.generate_password() + "9"
+        password = auth.generate_password()
+        target = svc.db.one("SELECT username FROM users WHERE id = ?", (user_id,))
         svc.db.update("users", user_id, {"password_hash": auth.hash_password(password)})
+        auth.clear_fails(target["username"])
         svc.db.conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
         svc.db.conn.commit()
         svc.db.audit(auth.actor(user), "password_reset", "user", user_id)
@@ -469,7 +572,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         out = {"patient_id": pid, "edd": edd, "username": None, "temporary_password": None}
         if body.create_login:
             username = body.username or pid.lower().replace("-", "")
-            password = auth.generate_password() + "9"
+            password = auth.generate_password()
             try:
                 auth.create_user(svc.db, username, password, "patient", body.name, pid)
             except ValueError as exc:
@@ -499,7 +602,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------------- internal: called by n8n ----------------
     @app.post("/api/internal/context", dependencies=[Depends(internal)])
     def i_context(body: SubmissionRef):
-        svc.db.update("submissions", body.submission_id, {"status": "processing", "orchestrator": "n8n"})
+        sub = svc.db.submission(body.submission_id)
+        if not sub:
+            raise HTTPException(404, "submission not found")
+        if sub["status"] in ("received", "processing", "error"):  # replays must not reopen finished cases
+            svc.db.update("submissions", body.submission_id, {"status": "processing", "orchestrator": "n8n"})
         ctx = agent.build_context(svc, body.submission_id)
         return {"submission_id": body.submission_id, "patient_id": ctx["patient"]["id"],
                 "rule_level": ctx["rule"]["level"], "flags": ctx["rule"]["flags"],
@@ -511,21 +618,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/internal/assess", dependencies=[Depends(internal)])
     def i_assess(body: AssessIn):
+        if not svc.db.submission(body.submission_id):
+            raise HTTPException(404, "submission not found")
         a = agent.assess(svc, body.submission_id, body.guidelines, actor="n8n")
         return {k: a[k] for k in ("submission_id", "patient_id", "route", "final_level", "rule_level",
                                   "ai_level", "risk_score", "summary", "engine")}
 
     @app.post("/api/internal/route/chatbot", dependencies=[Depends(internal)])
     def i_chatbot(body: SubmissionRef):
-        return workflow.route_to_chatbot(svc, body.submission_id, actor="n8n")
+        try:
+            return workflow.route_to_chatbot(svc, body.submission_id, actor="n8n")
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/internal/route/review", dependencies=[Depends(internal)])
     def i_review(body: ReviewIn):
-        return workflow.route_to_review(svc, body.submission_id, body.resume_url, actor="n8n")
+        try:
+            return workflow.route_to_review(svc, body.submission_id, body.resume_url, actor="n8n")
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/internal/notify", dependencies=[Depends(internal)])
-    def i_notify(body: dict):
-        return workflow.dispatch_notification(svc, body)
+    def i_notify(body: NotifyIn):
+        return workflow.dispatch_notification(svc, body.model_dump(exclude_none=True))
 
     @app.post("/api/internal/monitoring/scan", dependencies=[Depends(internal)])
     def i_scan():

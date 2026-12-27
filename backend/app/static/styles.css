@@ -1,8 +1,8 @@
 /* Maternal AI Monitor - calm, neutral UI with one muted accent per portal. */
 :root {
-  --bg: #f6f6f3; --panel: #ffffff; --subtle: #f2f1ed; --ink: #1d2025; --muted: #6c707a; --faint: #9a9ea6; --line: #e6e5e0;
+  --bg: #f6f6f3; --panel: #ffffff; --subtle: #f2f1ed; --ink: #1d2025; --muted: #666a72; --faint: #6f737b; --line: #e6e5e0;
   --accent: #4f56b8; --accent-soft: #eeeffa; --accent-ink: #ffffff;
-  --high: #b8433a; --high-soft: #f9ecea; --med: #a8701d; --med-soft: #f8f0e2; --low: #2f7a57; --low-soft: #e8f3ed; --info: #4a6fa5;
+  --high: #a83c33; --high-soft: #f9ecea; --med: #8a5a12; --med-soft: #f8f0e2; --low: #2b7050; --low-soft: #e8f3ed; --info: #4a6fa5;
   --radius: 12px; --radius-sm: 8px;
   --shadow: 0 1px 2px rgba(20, 22, 26, .04), 0 1px 1px rgba(20, 22, 26, .03);
   --shadow-lg: 0 12px 32px rgba(20, 22, 26, .12);
@@ -10,8 +10,8 @@
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-body[data-role="patient"] { --accent: #a85476; --accent-soft: #f7edf1; }
-body[data-role="nurse"]   { --accent: #2f7a72; --accent-soft: #e9f3f1; }
+body[data-role="patient"] { --accent: #9a4a6b; --accent-soft: #f7edf1; }
+body[data-role="nurse"]   { --accent: #2a6f68; --accent-soft: #e9f3f1; }
 body[data-role="doctor"]  { --accent: #4f56b8; --accent-soft: #eeeffa; }
 body[data-role="admin"]   { --accent: #45526a; --accent-soft: #edeff3; }
 
@@ -78,7 +78,7 @@ main#app { padding: 24px 28px 64px; max-width: 1360px; width: 100%; }
 /* ---------- layout ---------- */
 .grid { display: grid; gap: 16px; }
 .kpis { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
-.two { grid-template-columns: 1fr 1fr; }
+.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .split { grid-template-columns: 360px 1fr; align-items: start; }
 .wide-left { grid-template-columns: 1.4fr 1fr; align-items: start; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -88,7 +88,7 @@ main#app { padding: 24px 28px 64px; max-width: 1360px; width: 100%; }
 .section { margin-top: 16px; }
 .mt { margin-top: 16px; }
 
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+.card { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
 .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .card-head .i { color: var(--accent); }
 .card-head a { font-size: 12px; margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
@@ -317,4 +317,13 @@ svg.chart text { font-size: 10px; fill: var(--faint); }
   #menu-btn { display: inline-flex; }
   .topbar, .banner { padding-left: 16px; padding-right: 16px; }
   main#app { padding: 18px 16px 48px; }
+}
+
+/* Narrow screens: wide tables scroll sideways, with a fading edge that shows there is more to the right. */
+@media (max-width: 700px) {
+  .card table { display: block; overflow-x: auto; white-space: nowrap;
+    background: linear-gradient(to right, var(--panel) 30%, transparent) left / 24px 100% no-repeat local,
+                linear-gradient(to left, var(--panel) 30%, transparent) right / 24px 100% no-repeat local,
+                linear-gradient(to right, rgba(0,0,0,.08), transparent) left / 10px 100% no-repeat scroll,
+                linear-gradient(to left, rgba(0,0,0,.08), transparent) right / 10px 100% no-repeat scroll; }
 }

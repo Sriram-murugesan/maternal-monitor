@@ -13,10 +13,10 @@ Patients submit vitals and symptoms. The system then:
 ## Architecture
 
 ```
- Patient portal ──► POST /api/submissions ──► n8n "Maternal Intake & Agentic Triage"
-   (dashboard)                                   │
+ Patient / nurse portal ─► POST /api/submissions ─► n8n "Maternal Intake & Agentic Triage"
+                                                 │
                                                  ├─ 1. Load context + deterministic red-flag rules   /api/internal/context
-                                                 ├─ 2. RAG retrieval: Gemini embeddings → Qdrant      /api/internal/retrieve
+                                                 ├─ 2. RAG retrieval: local bge-small → Qdrant       /api/internal/retrieve
                                                  ├─ 3. Gemini agent (tool calls) → structured JSON    /api/internal/assess
                                                  │      safety floor: final = max(rules, AI)
                                                  ├─ 4. IF route == chatbot ───► AI reply to patient   /api/internal/route/chatbot
@@ -29,15 +29,15 @@ Patients submit vitals and symptoms. The system then:
 
 | Component | Where | Notes |
 |---|---|---|
-| Orchestration | `n8n/workflows/*.json` | Import into n8n. If n8n is unset or unreachable, the API runs the same steps in-process (`workflow.run_pipeline`). Every step is idempotent. |
+| Orchestration | `n8n/workflows/*.json` | Import into n8n. If n8n is unset or unreachable, the API runs the same steps in-process (`workflow.run_pipeline`). Every step is idempotent: replaying a step never re-opens a finished case or messages the patient twice. |
 | Red-flag rules | `backend/app/rules.py` | Deterministic **safety floor**: severe BP, pre-eclampsia features, bleeding, reduced fetal movement ≥26 wks, fever, SpO₂ < 95, preterm contractions, self-harm and more. |
 | RAG | `backend/app/rag.py`, `scripts/build_corpus.py` | **~3,070 passages from 7 WHO guidelines, 5 NHM/MoHFW (India) guidelines and 115 PubMed systematic reviews** (see *Knowledge base*). Embeddings are made **locally and for free** with `BAAI/bge-small-en-v1.5` (fastembed), stored in **Qdrant**. A hashed lexical index is kept as a fallback. Set `EMBED_BACKEND=gemini` to use Gemini embeddings instead. Results allow at most 2 passages per document. |
 | Agent | `backend/app/agent.py` | Gemini with automatic function calling. Tools: `search_guidelines`, `get_patient_history`, `get_bp_trend`. A second call produces a Pydantic-validated JSON assessment. The full tool trace is stored and shown to the physician. |
 | HITL | `workflow.decide_review` | For medium/high cases, the patient gets only a holding message until a physician acts: **approve**, **modify** (edit the draft) or **escalate**. The physician can override the risk level. The decision resumes the waiting n8n execution. |
-| Chatbot | `workflow.chat` | Patient messages are checked against red-flag patterns **before** any LLM sees them. A match opens an urgent review. Other questions get RAG-grounded answers. |
-| Monitoring | `workflow.monitoring_scan` | Flags missed check-ins (≥3 days), rising BP trends, overdue urgent reviews (30-minute SLA) and due dates within 14 days. |
-| Dashboard | `backend/app/static/` | Views: overview, review queue, patients (BP trend chart, history, messages), alerts, patient-portal simulator, audit log. |
-| Storage | SQLite (`backend/var/maternal.db`) | Tables: patients, submissions, assessments, reviews, messages, alerts, audit_log. |
+| Chatbot | `workflow.chat` | Patient messages (and check-in notes) are checked against red-flag patterns **before** any LLM sees them, including misspellings, spaced-out letters and common romanised Hindi phrases. A match opens an urgent review. Other questions get RAG-grounded answers. |
+| Monitoring | `workflow.monitoring_scan` | Flags missed check-ins (≥3 days), rising BP trends, overdue reviews (urgent: 30-minute SLA, routine: 24 hours) and due dates within 14 days. |
+| Portals | `backend/app/static/` | Sign-in page plus four role portals: **patient** (check-in, messages, chat), **nurse** (worklist, record vitals, alerts), **doctor** (review queue, patients, alerts), **admin** (users, registry, system, audit log). |
+| Storage | SQLite (`backend/var/maternal.db`) | Tables: patients, submissions, assessments, reviews, messages, alerts, audit_log, users, sessions. |
 
 ## Quick start (local, no Docker)
 
@@ -46,14 +46,16 @@ cd backend
 uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt   # or: python -m venv .venv && pip install -r requirements.txt
 cp ../.env.example ../.env          # add GEMINI_API_KEY (optional: it runs in offline-rules mode without one)
 .venv/bin/python -m scripts.build_corpus      # one-time: download WHO / NHM / PubMed sources (~10 min)
-.venv/bin/python -m scripts.seed --reset     # 24 synthetic patients + 8 live cases through the agent
+.venv/bin/python -m scripts.seed --reset     # synthetic patients + live cases through the agent, and demo logins
 .venv/bin/uvicorn app.main:create_app --factory --port 8000
 ```
 
-Open http://localhost:8000.
+Or start n8n and the API together with `./start-local.sh` (from the project root).
 
-- Go to **Patient portal**, click *Severe BP + headache*, then *Submit*. Then open **Review queue** and approve, edit or escalate as the physician.
-- In the chat, ask "what helps with heartburn?" to get a RAG answer. Try "I'm bleeding" to see the escalation guardrail.
+Open http://localhost:8000/login. Demo usernames and passwords are in `backend/var/demo-credentials.txt`.
+
+- Sign in as a **patient**, use a *Demo fill* preset such as *Severe BP + headache*, then *Send check-in*. Sign in as a **doctor**, open the **Review queue** and choose *Approve & send*, *Send my edit* or *Escalate*.
+- In the patient chat, ask "what helps with heartburn?" to get a RAG answer. Try "I'm bleeding" to see the escalation guardrail.
 
 The embedded Qdrant store locks its folder, so stop the API before re-running the seed script. In server mode (`QDRANT_URL`) this doesn't apply.
 
@@ -158,7 +160,7 @@ cd backend && .venv/bin/python -m scripts.create_users --rotate   # issue new pa
 | GET | `/api/submissions/{id}` | Status, assessment, review |
 | POST | `/api/chat` | Patient chatbot |
 | GET | `/api/reviews` · `/api/reviews/{id}` | HITL queue |
-| POST | `/api/reviews/{id}/decision` | `{decision: approve\|modify\|escalate, physician, message?, final_level?, notes?}` |
+| POST | `/api/reviews/{id}/decision` | Doctor only. `{decision: approve\|modify\|escalate, message?, final_level?, notes?}`, signed with the logged-in doctor's name |
 | GET | `/api/patients` · `/api/patients/{id}` | Monitoring |
 | POST | `/api/monitoring/scan` | Population scan |
 | POST | `/api/internal/*` | n8n steps (header `X-Internal-Token`) |
@@ -175,7 +177,7 @@ The tests cover the rules, RAG retrieval, low and high routing, the HITL decisio
 
 ## Limitations / next steps
 
-- There is no authentication. Add SSO or role-based access (patient, nurse, physician) before any real use.
+- Authentication is built in (password logins, server-side sessions, role-based access for patient, nurse, doctor and admin), but it is demo-grade: no MFA, no SSO, and the login lockout counter lives in memory. Use an identity provider and HTTPS (`COOKIE_SECURE=1`) before any real use.
 - Notifications are mocks that write to the audit log. Replace them with real SMS or email nodes in n8n.
 - SQLite plus single-process background tasks are fine for a demo. Use Postgres and a queue for scale.
 - Guideline content and thresholds need review by obstetric clinicians and local protocols.

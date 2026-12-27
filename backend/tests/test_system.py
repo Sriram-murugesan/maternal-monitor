@@ -298,7 +298,7 @@ def test_patient_sees_only_own_record(client):
     # another patient's submission is off-limits
     other = client.svc.db.insert("submissions", {"patient_id": "P-T2", "created_at": "2026-12-25T10:00:00+00:00",
                                                  "systolic": 110, "diastolic": 70, "status": "historical"})
-    assert client.get(f"/api/submissions/{other}").status_code == 403
+    assert client.get(f"/api/submissions/{other}").status_code == 404  # indistinguishable from a missing id
 
 
 def test_only_doctors_decide_and_signature_is_the_account(client):
@@ -335,7 +335,7 @@ def test_admin_manages_users_but_not_clinical_data(client):
     assert client.post("/api/admin/users", json={"username": "DR.NEW", "display_name": "Xy", "role": "doctor"}
                        ).status_code == 409  # usernames are case-insensitive
     assert client.post("/api/admin/users", json={"username": "p.bad", "display_name": "Xy", "role": "patient"}
-                       ).status_code == 409  # patient login must link a record
+                       ).status_code == 422  # patient login must link a record
     new_id = r.json()["id"]
     # new doctor can sign in, then gets disabled -> session revoked
     client.cookies.clear()
@@ -377,3 +377,184 @@ def test_password_change_and_reset(client):
     temp = client.post(f"/api/admin/users/{uid}/reset-password").json()["temporary_password"]
     client.cookies.clear()
     assert client.post("/api/auth/login", json={"username": "t.nurse", "password": temp}).status_code == 200
+
+
+# ---------------- hardening (QA round 1) ----------------
+def test_weak_passwords_are_rejected():
+    for bad in [" " * 12, "aaaaaaaaa!", "abcdefghij", "1234567890", "t.nurse-2024x", "x1x1x1x1x1x1"]:
+        with pytest.raises(ValueError):
+            auth.validate_password(bad, username="t.nurse")
+    with pytest.raises(ValueError):
+        auth.validate_password("Same-pass-123", current="Same-pass-123")
+    auth.validate_password("Good-pass-7391", username="t.nurse", current="old-pass-123")
+    for _ in range(50):
+        auth.validate_password(auth.generate_password())
+
+
+def test_change_password_guessing_is_rate_limited(client):
+    for _ in range(auth.MAX_FAILS):
+        assert client.post("/api/auth/change-password",
+                           json={"current_password": "wrong-guess-1", "new_password": "New-pass-4821"}).status_code == 400
+    assert client.post("/api/auth/change-password",
+                       json={"current_password": PW["nurse"], "new_password": "New-pass-4821"}).status_code == 429
+
+
+def test_one_login_per_patient_and_admin_scan_hides_clinical_data(client):
+    as_(client, "admin")
+    r = client.post("/api/admin/users", json={"username": "p.dup", "display_name": "Dup", "role": "patient",
+                                              "patient_id": "P-T1", "password": "Dup-pass-8812"})
+    assert r.status_code == 409
+    scan = client.post("/api/monitoring/scan").json()
+    assert "new_alerts" not in scan and "new_alert_count" in scan
+
+
+def test_validation_errors_do_not_echo_input_and_headers_set(client):
+    r = client.post("/api/auth/login", json={"username": "t.nurse", "password": "s3cret" * 50})
+    assert r.status_code == 422 and "s3cret" not in r.text
+    page = client.get("/login")
+    assert page.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
+
+
+def test_internal_context_unknown_submission_is_404(client):
+    r = client.post("/api/internal/context", json={"submission_id": 999999}, headers={"X-Internal-Token": TOKEN})
+    assert r.status_code == 404
+    assert client.post("/api/alerts/999999/ack").status_code == 404
+
+
+def test_admin_reset_clears_lockout(client):
+    for _ in range(auth.MAX_FAILS):
+        client.post("/api/auth/login", json={"username": "t.doctor", "password": "wrong-pass-1"})
+    assert client.post("/api/auth/login", json={"username": "t.doctor", "password": PW["doctor"]}).status_code == 429
+    as_(client, "admin")
+    uid = next(u["id"] for u in client.get("/api/admin/users").json() if u["username"] == "t.doctor")
+    temp = client.post(f"/api/admin/users/{uid}/reset-password").json()["temporary_password"]
+    assert client.post("/api/auth/login", json={"username": "t.doctor", "password": temp}).status_code == 200
+
+
+# ---------------- triage & safety (QA round 1) ----------------
+def test_checkin_notes_are_scanned_for_red_flags(client):
+    r = rules.evaluate({"systolic": 112, "diastolic": 70, "gestational_weeks": 30,
+                        "notes": "My waters broke, bleeding heavily, baby not moving"})
+    assert r.level == "high" and any(f.code == "notes_red_flag" for f in r.flags)
+    sid = client.post("/api/submissions", json={"patient_id": "P-T1", "systolic": 112, "diastolic": 70,
+                                                "notes": "kicks stopped since this morning"}).json()["submission_id"]
+    sub = client.svc.db.submission(sid)
+    assert sub["final_level"] == "high" and sub["route"] == "physician_review"
+
+
+@pytest.mark.parametrize("text", [
+    "there is no point living anymore", "kicks stopped since this morning", "main marna chahti hoon",
+    "i wanna die", "took all my pills", "b l e e d i n g", "soaked a pad", "haven't felt the baby move today",
+    "my waters have gone", "vision is blurry", "terrible headache", "collapsed at home"])
+def test_text_red_flags_catch_variants(text):
+    assert rules.scan_text(text), text
+
+
+@pytest.mark.parametrize("text", [
+    "What is a normal blood pressure in pregnancy?", "I'm not bleeding, just asking about iron",
+    "my blood test results came back", "fits of laughter", "I get nosebleeds sometimes"])
+def test_text_red_flags_avoid_false_positives(text):
+    assert not rules.scan_text(text), text
+
+
+def test_unknown_gestational_age_is_conservative():
+    assert rules.evaluate({"fetal_movement": "reduced"}).level == "high"
+    assert rules.evaluate({"symptoms": ["contractions"]}).level == "high"
+
+
+def test_score_matches_final_level_and_never_drops():
+    base = rules.evaluate({"systolic": 139, "diastolic": 80, "symptoms": ["severe_headache", "visual_disturbance"]})
+    worse = rules.evaluate({"systolic": 145, "diastolic": 80, "symptoms": ["severe_headache", "visual_disturbance"]})
+    assert worse.score >= base.score
+
+
+def test_concurrent_decisions_only_one_wins(client):
+    import threading
+    from app import workflow
+    sid = client.post("/api/submissions", json={"patient_id": "P-T1", "systolic": 168, "diastolic": 112}
+                      ).json()["submission_id"]
+    rid = client.svc.db.review_for(sid)["id"]
+    results = []
+
+    def go():
+        try:
+            workflow.decide_review(client.svc, rid, "approve", "Dr Test")
+            results.append("ok")
+        except ValueError:
+            results.append("409")
+    ts = [threading.Thread(target=go) for _ in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert results.count("ok") == 1
+    msgs = client.svc.db.query("SELECT * FROM messages WHERE submission_id = ? AND sender = 'physician'", (sid,))
+    assert len(msgs) == 1
+
+
+def test_pipeline_rerun_is_idempotent(client):
+    from app import workflow
+    sid = client.post("/api/submissions", json={"patient_id": "P-T1", "systolic": 112, "diastolic": 70}
+                      ).json()["submission_id"]
+    workflow.run_pipeline(client.svc, sid, orchestrator="local-fallback")
+    autos = client.svc.db.query("SELECT * FROM messages WHERE submission_id = ? AND sender = 'ai'", (sid,))
+    assert len(autos) == 1 and client.svc.db.submission(sid)["status"] == "auto_responded"
+
+
+def test_agent_crash_still_triages_safely(client, monkeypatch):
+    class CrashingLLM:
+        enabled = True
+
+        def run_agent(self, *a, **k):
+            raise RuntimeError("boom")  # not LLMUnavailable: an unexpected failure
+    monkeypatch.setattr(client.svc, "llm", CrashingLLM())
+    sid = client.post("/api/submissions", json={"patient_id": "P-T1", "systolic": 170, "diastolic": 115}
+                      ).json()["submission_id"]
+    sub = client.svc.db.submission(sid)
+    assert sub["final_level"] == "high" and client.svc.db.review_for(sid)["priority"] == "urgent"
+
+
+@pytest.mark.parametrize("body", [
+    {"patient_id": "P-T1", "systolic": 90, "diastolic": 120},
+    {"patient_id": "P-T1"},
+    {"patient_id": "P-T1", "symptoms": ["headache"] * 40},
+])
+def test_invalid_checkins_rejected(client, body):
+    assert client.post("/api/submissions", json=body).status_code == 422
+
+
+def test_blank_chat_and_bad_internal_routes(client):
+    as_(client, "patient")
+    assert client.post("/api/chat", json={"message": "   "}).status_code == 422
+    h = {"X-Internal-Token": TOKEN}
+    assert client.post("/api/internal/route/review", json={"submission_id": 99999}, headers=h).status_code == 404
+    assert client.post("/api/internal/route/chatbot", json={"submission_id": 99999}, headers=h).status_code == 404
+
+
+# ---------------- workflow / UI (QA round 1) ----------------
+def test_n8n_replay_does_not_reopen_or_duplicate(client):
+    h = {"X-Internal-Token": TOKEN}
+    sid = client.post("/api/submissions", json={"patient_id": "P-T1", "systolic": 112, "diastolic": 70}
+                      ).json()["submission_id"]
+    assert client.svc.db.submission(sid)["status"] == "auto_responded"
+    client.post("/api/internal/context", json={"submission_id": sid}, headers=h)
+    client.post("/api/internal/assess", json={"submission_id": sid}, headers=h)
+    r = client.post("/api/internal/route/chatbot", json={"submission_id": sid}, headers=h)
+    assert r.status_code == 200 and r.json()["delivered"] is False
+    assert client.svc.db.submission(sid)["status"] == "auto_responded"
+
+
+def test_notify_validates_payload_like_n8n_sends(client):
+    h = {"X-Internal-Token": TOKEN}
+    ok = {"channel": "nurse_worklist", "entity": "alert", "alert_id": 1, "patient_id": "P-T1",
+          "kind": "bp_trend", "detail": "Systolic rising"}
+    assert client.post("/api/internal/notify", json=ok, headers=h).status_code == 200
+    assert client.post("/api/internal/notify", json={"channel": "sms", "entity": "review", "review_id": 3,
+                                                     "physician": "Dr Test", "decision": "approve"},
+                       headers=h).status_code == 200
+    assert client.post("/api/internal/notify", json={}, headers=h).status_code == 422
+    assert client.post("/api/internal/notify", json={"review_id": 1, "channel": ["x"]}, headers=h).status_code == 422
+
+
+def test_cookie_secure_accepts_1(monkeypatch):
+    monkeypatch.setenv("COOKIE_SECURE", "1")
+    assert Settings().cookie_secure is True

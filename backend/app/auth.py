@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 _fails: dict[str, list[float]] = {}
 _fails_lock = threading.Lock()
+_MAX_TRACKED = 10_000
 
 
 # ---------------------------------------------------------------- passwords
@@ -64,15 +65,27 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-def validate_password(password: str) -> None:
-    if len(password) < 10:
-        raise ValueError("password must be at least 10 characters")
-    if password.isalpha() or password.isdigit():
+def validate_password(password: str, username: str | None = None, current: str | None = None) -> None:
+    if len(password.strip()) < 10:
+        raise ValueError("password must be at least 10 characters (not counting spaces)")
+    if not any(c.isalpha() for c in password) or not any(not c.isalpha() and not c.isspace() for c in password):
         raise ValueError("password must mix letters with numbers or symbols")
+    if len(set(password)) < 5:
+        raise ValueError("password is too repetitive")
+    if username and len(username) >= 3 and username.lower() in password.lower():
+        raise ValueError("password must not contain the username")
+    if current is not None and password == current:
+        raise ValueError("new password must be different from the current one")
 
 
 def generate_password() -> str:
-    return secrets.token_urlsafe(9)  # ~12 chars, letters/digits/-_
+    while True:  # ~16 chars, letters/digits/-_; retry until it meets the policy
+        pw = secrets.token_urlsafe(12)
+        try:
+            validate_password(pw)
+            return pw
+        except ValueError:
+            continue
 
 
 # ---------------------------------------------------------------- users
@@ -88,7 +101,9 @@ def create_user(db, username: str, password: str, role: str, display_name: str,
         raise ValueError(f"patient {patient_id} not found")
     if db.one("SELECT id FROM users WHERE username = ?", (username,)):
         raise ValueError("username already exists")
-    validate_password(password)
+    if patient_id and db.one("SELECT id FROM users WHERE patient_id = ? AND active = 1", (patient_id,)):
+        raise ValueError(f"patient {patient_id} already has a login")
+    validate_password(password, username=username)
     return db.insert("users", {
         "username": username.strip(), "password_hash": hash_password(password), "role": role,
         "display_name": display_name.strip(), "patient_id": patient_id, "active": 1, "created_at": now_iso()})
@@ -109,22 +124,35 @@ def _locked(username: str) -> bool:
 
 def _record_fail(username: str) -> None:
     with _fails_lock:
+        if len(_fails) > _MAX_TRACKED:  # drop stale entries so unknown usernames can't grow this forever
+            now = time.time()
+            for k in [k for k, v in _fails.items() if not v or now - v[-1] > LOCK_SECONDS]:
+                del _fails[k]
         _fails.setdefault(username.lower(), []).append(time.time())
 
 
-def login(db, username: str, password: str) -> tuple[str, dict]:
+def clear_fails(username: str) -> None:
+    with _fails_lock:
+        _fails.pop(username.lower(), None)
+
+
+def check_not_locked(db, username: str) -> None:
     if _locked(username):
         db.audit(f"user:{username}", "login_locked", "user", username)
         raise HTTPException(429, "too many failed attempts - try again in 5 minutes")
+
+
+def login(db, username: str, password: str) -> tuple[str, dict]:
+    check_not_locked(db, username)
     user = db.one("SELECT * FROM users WHERE username = ?", (username,))
-    # Always run the hash so response time doesn't reveal whether the username exists.
-    ok = verify_password(password, user["password_hash"] if user else hash_password("x" * 12))
+    # Always run exactly one hash so response time doesn't reveal whether the username exists.
+    ok = verify_password(password, user["password_hash"] if user else _DUMMY_HASH)
     if not user or not ok or not user["active"]:
         _record_fail(username)
         db.audit(f"user:{username}", "login_failed", "user", username)
         raise HTTPException(401, "invalid username or password")
-    with _fails_lock:
-        _fails.pop(username.lower(), None)
+    clear_fails(username)
+    db.conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now_iso(),))
     token = secrets.token_urlsafe(32)
     expires = (datetime.now(timezone.utc) + timedelta(hours=SESSION_HOURS)).replace(microsecond=0).isoformat()
     db.insert("sessions", {"token_hash": _h(token), "user_id": user["id"], "created_at": now_iso(),
@@ -132,6 +160,9 @@ def login(db, username: str, password: str) -> tuple[str, dict]:
     db.update("users", user["id"], {"last_login": now_iso()})
     db.audit(f"{user['role']}:{user['username']}", "login", "user", user["id"])
     return token, user
+
+
+_DUMMY_HASH = hash_password(secrets.token_hex(16))
 
 
 def logout(db, token: str | None) -> None:

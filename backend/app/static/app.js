@@ -41,11 +41,32 @@ const empty = (ic, text) => `<div class="empty">${I(ic)}<div>${text}</div></div>
 const person = (name, sub) => `<div class="person"><div class="avatar">${esc(initials(name))}</div><div><b>${esc(name)}</b><div class="small muted">${sub}</div></div></div>`;
 const loading = () => `<div class="loading"><span class="spinner"></span></div>`;
 
+const FIELD_NAMES = { systolic: "Systolic BP", diastolic: "Diastolic BP", heart_rate: "Heart rate", temperature: "Temperature",
+  spo2: "Oxygen level", glucose: "Blood sugar", weight_kg: "Weight", notes: "Notes", symptoms: "Symptoms", message: "Message",
+  password: "Password", new_password: "New password", username: "Username", display_name: "Display name", lmp_date: "Last period date" };
+function readableErrors(detail) {
+  return (Array.isArray(detail) ? detail : [detail]).map((e) => {
+    const field = (e.loc || []).filter((x) => x !== "body").pop();
+    const msg = String(e.msg || "is invalid").replace(/^Value error, /, "")
+      .replace(/^Input should be (less|greater) than or equal to/, (m, w) => `must be ${w === "less" ? "at most" : "at least"}`);
+    return field && FIELD_NAMES[field] ? `${FIELD_NAMES[field]} ${msg}` : msg.charAt(0).toUpperCase() + msg.slice(1);
+  }).join(". ");
+}
+// Tie every visible label to its control, and name unlabelled search boxes, for screen readers.
+new MutationObserver(() => {
+  document.querySelectorAll(".field label:not([for])").forEach((l) => {
+    const c = l.parentElement.querySelector("input[id], select[id], textarea[id]"); if (c) l.htmlFor = c.id;
+  });
+  document.querySelectorAll("input[placeholder]:not([aria-label]), textarea[placeholder]:not([aria-label])").forEach((i) => {
+    if (!i.labels || !i.labels.length) i.setAttribute("aria-label", i.placeholder);
+  });
+}).observe(document.documentElement, { childList: true, subtree: true });
+
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, credentials: "same-origin", ...opts });
   if (res.status === 401 && !path.startsWith("/api/auth/change")) { location.href = "/login"; throw new Error("signed out"); }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail ? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail)) : res.statusText);
+  if (!res.ok) throw new Error(body.detail ? (typeof body.detail === "string" ? body.detail : readableErrors(body.detail)) : res.statusText);
   return body;
 }
 function toast(msg) {
@@ -246,7 +267,7 @@ async function showDecided() {
 async function viewPatients() {
   app.innerHTML = `${head("users", "Patients", "Sorted by current risk. Click a row to open the full record.",
       `<div class="searchbox">${I("search")}<input id="pq" placeholder="Search name or ID"></div>
-       <select id="pl"><option value="">All levels</option><option>high</option><option>medium</option><option>low</option></select>`)}
+       <select id="pl" aria-label="Filter by risk level"><option value="">All levels</option><option>high</option><option>medium</option><option>low</option></select>`)}
     <div class="card" id="ptable">${loading()}</div>`;
   const load = async () => {
     const q = new URLSearchParams({ q: $("#pq").value, level: $("#pl").value });
@@ -327,14 +348,22 @@ function alertsTable(alerts, compact = false) {
       <td class="small muted" style="white-space:nowrap">${ago(a.created_at)}</td>
       <td style="text-align:right">${a.acknowledged ? `<span class="small muted">${I("check", "sm")} done</span>` : `<button class="ghost" onclick="ackAlert(${a.id})" title="Acknowledge">${I("check")} Done</button>`}</td></tr>`).join("")}</table></div>`;
 }
-async function ackAlert(id) { await api(`/api/alerts/${id}/ack`, { method: "POST" }); toast("Alert acknowledged"); route(); }
+async function ackAlert(id) {
+  try { await api(`/api/alerts/${id}/ack`, { method: "POST" }); toast("Alert acknowledged"); route(); }
+  catch (e) { toast("Error: " + e.message); }
+}
 async function viewAlerts() {
   const alerts = await api("/api/alerts"); refreshChrome();
   app.innerHTML = `${head("bell", "Alerts", "Raised by the monitoring scan (n8n runs it every 6 hours) and by escalations.",
       `<button class="primary" onclick="runScan()">${I("refresh")} Run scan now</button>`)}
     <div class="card">${alertsTable(alerts)}</div>`;
 }
-async function runScan() { const r = await api("/api/monitoring/scan", { method: "POST" }); toast(`Scan complete: ${r.new_alerts.length} new alert(s)`); route(); }
+async function runScan() {
+  try {
+    const r = await api("/api/monitoring/scan", { method: "POST" });
+    toast(`Scan complete: ${r.new_alerts ? r.new_alerts.length : r.new_alert_count} new alert(s)`); route();
+  } catch (e) { toast("Error: " + e.message); }
+}
 
 /* ------------------------------------------------------------------ Check-in form (patient + nurse) */
 const FM_OPTIONS = [["normal", "Normal"], ["reduced", "Less than usual"], ["absent", "Not felt today"], ["not_yet_felt", "Not felt yet (early pregnancy)"]];
@@ -396,7 +425,7 @@ async function submitCheckin() {
   try {
     const { submission_id } = await api("/api/submissions", { method: "POST", body: JSON.stringify(body) });
     let d;
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 150; i++) {  // n8n may take up to 120 s before the local fallback finishes
       d = await api(`/api/submissions/${submission_id}`);
       if (!["received", "processing"].includes(d.submission.status)) break;
       await new Promise((r) => setTimeout(r, 1000));
@@ -517,7 +546,7 @@ async function viewVitals(pid) {
   state.nursePatient = pid || state.nursePatient || patients[0]?.id;
   app.innerHTML = `
     ${head("steth", "Record vitals", "Runs the same AI triage and n8n workflow as a patient check-in, logged under your name.",
-      `<label style="margin:0">${I("user", "sm")} Patient</label><select id="np">${patients.map((p) => `<option value="${esc(p.id)}" ${p.id === state.nursePatient ? "selected" : ""}>${esc(p.name)} · ${esc(p.id)} · ${p.gestational_weeks} wks</option>`).join("")}</select>`)}
+      `<label for="np" style="margin:0">${I("user", "sm")} Patient</label><select id="np">${patients.map((p) => `<option value="${esc(p.id)}" ${p.id === state.nursePatient ? "selected" : ""}>${esc(p.name)} · ${esc(p.id)} · ${p.gestational_weeks} wks</option>`).join("")}</select>`)}
     <div class="card" style="max-width:880px">${checkinFormHtml()}</div>`;
   $("#np").onchange = (e) => (state.nursePatient = e.target.value);
 }

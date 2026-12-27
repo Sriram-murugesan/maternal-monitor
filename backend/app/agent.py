@@ -15,6 +15,7 @@ assessment from the rules + retrieved passages, so the system stays usable.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Literal
 
@@ -103,7 +104,7 @@ conditions: {', '.join(p.get('conditions') or []) or 'none'}, baseline BP {p.get
 TODAY ({s['created_at'][:16]}), gestational age {s.get('gestational_weeks')} weeks:
 vitals: {_vitals_line(s)}
 symptoms: {', '.join(sym) or 'none reported'}
-<patient_notes>{(s.get('notes') or '')[:800]}</patient_notes>
+<patient_notes>{re.sub(r"</?\s*patient_notes\s*>", "", (s.get('notes') or '')[:800], flags=re.I)}</patient_notes>
 
 RECENT HISTORY:
 {hist}
@@ -192,6 +193,19 @@ def _offline_assessment(ctx: dict, guidelines: list[dict]) -> dict:
     }
 
 
+def _verified_citations(cited: list[str], guidelines: list[dict], trace: list[dict]) -> list[str]:
+    """Keep only citations that point at a passage actually retrieved (initial RAG or the agent's own searches)."""
+    known = [cite(g) for g in guidelines]
+    for step in trace:
+        if step.get("tool") == "search_guidelines" and isinstance(step.get("result"), list):
+            known += step["result"]
+    norm = lambda x: re.sub(r"[^a-z0-9]", "", re.sub(r"^\s*\[g?\d+\]\s*", "", str(x).lower()))  # noqa: E731
+    keys = [norm(k) for k in known]
+    kept = [c for c in dict.fromkeys(cited)
+            if norm(c)[:40] and any(norm(c)[:40] in k or k[:40] in norm(c) for k in keys)]
+    return kept or list(dict.fromkeys(known[:3]))
+
+
 def assess(svc, submission_id: int, guidelines: list[dict] | None = None, actor: str = "agent") -> dict:
     """Run (or return the existing) assessment for a submission. Idempotent."""
     existing = svc.db.assessment_for(submission_id)
@@ -219,13 +233,18 @@ def assess(svc, submission_id: int, guidelines: list[dict] | None = None, actor:
         except LLMUnavailable as exc:
             trace.append({"tool": "gemini", "args": {}, "result": f"unavailable, fell back to rules: {exc}"[:300]})
             engine = "offline-fallback"
+        except Exception as exc:  # noqa: BLE001 - any model/parse failure must still produce a safe triage
+            log.exception("agent failed for submission %s; using rules fallback", submission_id)
+            trace.append({"tool": "gemini", "args": {}, "result": f"error, fell back to rules: {exc}"[:300]})
+            engine = "offline-fallback"
+            ai = None
     if ai is None:
         ai = _offline_assessment(ctx, guidelines)
 
     rule_level = ctx["rule"]["level"]
     ai_level = ai["risk_level"] if ai["risk_level"] in rules.LEVEL_RANK else "high"
     final = rules.max_level(rule_level, ai_level)
-    score = max(int(ai.get("risk_score") or 0), ctx["rule"]["score"])
+    score = max(int(ai.get("risk_score") or 0), ctx["rule"]["score"], {"low": 0, "medium": 34, "high": 67}[final])
     if final != ai_level:  # safety floor raised the AI's level
         trace.append({"tool": "safety_floor", "args": {},
                       "result": f"AI said {ai_level}; rules require {rule_level} -> final {final}"})
@@ -240,7 +259,7 @@ def assess(svc, submission_id: int, guidelines: list[dict] | None = None, actor:
         "rule_level": rule_level, "ai_level": ai_level, "risk_level": final, "risk_score": min(score, 100),
         "summary": ai["summary"], "key_findings": ai["key_findings"],
         "recommended_actions": ai["recommended_actions"], "patient_message": ai["patient_message"],
-        "citations": list(dict.fromkeys(ai["citations"])), "flags": ctx["rule"]["flags"],
+        "citations": _verified_citations(ai.get("citations") or [], guidelines, trace), "flags": ctx["rule"]["flags"],
         "retrieved": [{k: g.get(k) for k in ("publisher", "year", "title", "section", "page", "url", "score",
                                              "retriever")} for g in guidelines],
         "agent_trace": trace, "confidence": float(ai.get("confidence") or 0),

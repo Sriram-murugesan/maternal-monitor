@@ -46,7 +46,7 @@ class Settings:
     internal_token: str = field(default_factory=lambda: _env("INTERNAL_TOKEN", "dev-internal-token"))
 
     # Set COOKIE_SECURE=true when serving over HTTPS so session cookies are never sent in clear text
-    cookie_secure: bool = field(default_factory=lambda: (_env("COOKIE_SECURE", "false") or "").lower() == "true")
+    cookie_secure: bool = field(default_factory=lambda: (_env("COOKIE_SECURE", "false") or "").lower() in ("1", "true", "yes", "on"))
 
     # Monitoring thresholds
     missed_checkin_days: int = field(default_factory=lambda: int(_env("MISSED_CHECKIN_DAYS", "3")))

@@ -19,7 +19,7 @@ Note the starting numbers on the dashboard's **Overview** page: pending reviews,
 | Doctor | `dr.rivera`, `dr.osei`, `dr.chen` | /doctor |
 | Admin | `admin` | /admin |
 
-To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **My check-in & messages**, click a **Quick fill** button (or type values), then click **Submit check-in**. Clinical details (risk level, review) are checked from the **doctor** window.
+To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **Home**, click a **Demo fill** button (or type values), then click **Send check-in**. Clinical details (risk level, review) are checked from the **doctor** window.
 
 ## 0. Login and access control
 - **0.1:** Wrong password → *invalid username or password*. Enter it wrong 5 times → *too many failed attempts* (locked 5 min).
@@ -36,16 +36,16 @@ To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **My 
 
 ### A1. Low risk → AI chatbot
 - **Patient:** P-1009 Lena Demo (34.3 wks)
-- **Steps:** Quick fill **Normal** → Submit.
+- **Steps:** Demo fill **Normal** → **Send check-in**.
 - **Expected:**
-  - Result shows **LOW → AI chatbot replied** (via `n8n`, engine `gemini:…`).
+  - The patient sees the AI reply in Messages. A nurse or doctor opening the case sees **LOW → chatbot**, orchestrator `n8n`, engine `gemini:…`.
   - An AI message with the "not a clinician" disclaimer appears in the chat panel.
   - No new review in the Review queue.
   - n8n: the new execution shows **Success** and goes through *Low Risk: AI Chatbot Reply*.
 
 ### A2. High risk (pre-eclampsia) → physician approves
 - **Patient:** P-1005 Bea Sampleton (31.3 wks)
-- **Steps:** Quick fill **Severe BP + headache** (166/112, headache, blurred vision) → Submit.
+- **Steps:** Demo fill **Severe BP + headache** (166/112, headache, blurred vision) → Submit.
 - **Expected:**
   - Result shows **HIGH → sent for physician review**, priority **urgent**.
   - The patient's chat shows **only the holding message** with emergency advice, not clinical advice.
@@ -55,7 +55,7 @@ To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **My 
     - Red flags: *severe range BP / pre-eclampsia features*.
     - **Guideline evidence:** WHO/NHM titles with page numbers. Click a title to open the source.
     - **Agent trace:** the retrieval and routing steps.
-- **Then (doctor window, e.g. `dr.osei`):** **Approve & send draft**. The decision is signed with the doctor's account name automatically.
+- **Then (doctor window, e.g. `dr.osei`):** **Approve & send**. The decision is signed with the doctor's account name automatically.
 - **Expected after:**
   - A toast says *n8n resumed*.
   - The patient's chat shows the physician-signed message.
@@ -64,16 +64,16 @@ To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **My 
 
 ### A3. Medium risk → physician edits the message
 - **Patient:** P-1003 Maya Fictiva (33.1 wks)
-- **Steps:** Quick fill **Raised BP** (146/93, swollen feet) → Submit.
+- **Steps:** Demo fill **Raised BP** (146/93, swollen feet) → Submit.
 - **Expected:** **MEDIUM**, priority **routine** (24 h).
-- **Then:** in the review, change the message text, e.g. add "Please come to the clinic tomorrow at 10am", and click **Send edited message**.
+- **Then:** in the review, change the message text, e.g. add "Please come to the clinic tomorrow at 10am", and click **Send my edit**.
 - **Expected after:**
   - The patient sees *your* edited text, not the AI draft.
-  - Overview → *AI drafts approved unchanged* % drops (counted as `modify`).
+  - Doctor Overview → *AI drafts approved as-is* % drops (counted as `modify`).
 
 ### A4. Reduced fetal movement → physician escalates
 - **Patient:** P-1002 Efua Mockley (30.4 wks)
-- **Steps:** Quick fill **Reduced movement** → Submit.
+- **Steps:** Demo fill **Reduced movement** → **Send check-in**.
 - **Expected:** **HIGH / urgent**, with red flag *Fetal movements reduced at 30 weeks*.
 - **Then:** **Escalate to urgent care** → confirm the dialog.
 - **Expected after:**
@@ -83,7 +83,7 @@ To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **My 
 
 ### A5. Gestational diabetes reading
 - **Patient:** P-1003 Maya Fictiva (33.1 wks, GDM)
-- **Steps:** Systolic 118, Diastolic 74, **Glucose 168** → tick **Excessive thirst / urination** → Submit.
+- **Steps:** Systolic 118, Diastolic 74, **Glucose 168** → tick **Excessive thirst / urination** → **Send check-in**.
 - **Expected:**
   - **MEDIUM** (glucose ≥ 140; thirst counts more for a GDM patient).
   - Evidence should include the **NHM GDM guideline**.
@@ -97,7 +97,7 @@ To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **My 
 
 ### B2. Input validation
 - **Patient:** any
-- **Steps:** Systolic **400** → Submit.
+- **Steps:** Systolic **400** → **Send check-in**.
 - **Expected:** an error (value out of range). Nothing is created.
 
 ## C. Patient chatbot (patient window → right panel)
@@ -120,7 +120,7 @@ To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **My 
 - **Type:** `I think my water broke an hour ago`
 - **Expected:**
   - An immediate safety reply ("alerted your care team… go to emergency…").
-  - Toast: *Warning sign detected*.
+  - Toast: *Sent to a doctor urgently*.
   - A **new urgent review** in the Review queue with source `chat`.
 
 ### C4. Mental-health red flag
@@ -151,12 +151,12 @@ To submit a check-in, sign in as the patient (e.g. `p1009` for P-1009). On **My 
   - Filter the patient list by level **high**.
 
 ### D4. Nurse records vitals
-- **Steps:** nurse → **Record vitals** → choose P-1003 → Quick fill **Raised BP** → **Record vitals & triage**.
+- **Steps:** nurse → **Record vitals** → choose P-1003 → Demo fill **Raised BP** → **Record & triage**.
 - **Expected:** MEDIUM → physician review. The check-in appears in the doctor's queue, and the Audit log shows `nurse:nurse.priya submitted`.
 
 ### D5. Audit trail
 - **Steps:** admin → **Audit log** (use the filter box).
-- **Expected:** every action you did above, with actor (`patient:…`, `n8n`, `physician:<name>`, `monitor`) and time.
+- **Expected:** every action you did above, with actor (`patient:…`, `n8n`, `doctor:<username>`, `monitor`) and time.
 
 ---
 

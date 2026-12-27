@@ -50,23 +50,48 @@ SYMPTOMS: dict[str, tuple[str, str, str]] = {
 PREECLAMPSIA_FEATURES = {"severe_headache", "visual_disturbance", "epigastric_pain",
                          "swelling_face_hands", "shortness_of_breath"}
 
-# Free-text red flags for the chatbot (patient messages are scanned before any LLM sees them).
+# Free-text red flags, scanned in chat messages AND check-in notes before any LLM sees them.
+# Deliberately broad: a false positive costs a clinician a look, a false negative can cost a life.
+# Codes listed in NEVER_NEGATE are escalated even when phrased with a negation nearby.
 TEXT_RED_FLAGS: list[tuple[str, str]] = [
-    (r"\bbleed(ing)?\b|\bblood\b", "vaginal_bleeding"),
-    (r"seizure|convuls|\bfit(s|ting)?\b", "seizure"),
-    (r"(baby|bub)\b.*\b(not|stopped|isn'?t|hasn'?t|no longer)\b.*\b(mov|kick)|(can'?t|cannot|don'?t) feel (the |my )?baby|(no|reduced|less) (fetal |baby )?movement",
-     "reduced_fetal_movement"),
-    (r"blurr(ed|y) vision|flashing lights|seeing (spots|stars)", "visual_disturbance"),
-    (r"worst headache|severe headache|headache (won'?t|will not) go", "severe_headache"),
-    (r"chest pain", "chest_pain"),
-    (r"(can'?t|cannot|hard to|trouble|difficulty) breath|short(ness)? of breath", "shortness_of_breath"),
-    (r"water(s)? (broke|broken|breaking)|leaking fluid|fluid leak", "fluid_leak"),
-    (r"faint(ed|ing)?\b|passed out|black(ed)? out", "fainting"),
-    (r"kill myself|suicid|end (my|it all)|self[- ]harm|hurt myself|harm myself|better off dead|"
-     r"(want|wish|wanting) to die|(don'?t|do not) want to (live|be alive|wake up)|no (reason|point) (to|in) (live|living)|"
-     r"can'?t go on|(hurt|harm)(ing)? (the|my) baby|(hurting|harming) myself", "self_harm_thoughts"),
-    (r"severe (abdominal|stomach|belly) pain", "severe_abdominal_pain"),
+    (r"\bbleed(s|ing|in)?\b|\bbled\b|ha?emorrhag|\bblood\b(?!\s*(pressure|test|tests|sugar|group|report|count|"
+     r"work|glucose|level|levels|bank|type|donat|draw|reading))|blood clots?|\bclots\b|"
+     r"soak(ed|ing)?( through)? (a |my |the )?(pad|pads|clothes)|spotting heav|heavy spotting|\bkhoon\b|"
+     r"\bkhun\b", "vaginal_bleeding"),
+    (r"seizure|convuls|\b(had|having|a|another) fits?\b|\bfitting\b|\bdaura\b", "seizure"),
+    (r"(baby|bub|bachch?a)\b.{0,40}\b(not|stopped|isn'?t|hasn'?t|no longer|nahi|quiet|still)\b.{0,25}"
+     r"(mov|kick|hil)|(can'?t|cannot|don'?t|do not|haven'?t|have not|not) (feel|felt|feeling) (the |my |any )?"
+     r"(baby|kicks?|movements?)|(no|reduced|less|fewer|decreased) (fetal |foetal |baby )?(movements?|kicks?)|"
+     r"(kicks?|movements?)\b.{0,25}\b(stopped|reduced|less|fewer|gone|slowed)|baby .{0,15}(very )?(quiet|still) "
+     r"(today|since|all)|bachch?a hil(ta|na)? (nahi|band)", "reduced_fetal_movement"),
+    (r"blur(red|ry)?\b.{0,12}vision|vision.{0,12}blur|flashing lights|seeing (spots|stars)|"
+     r"(lost|losing|loss of) (my )?(vision|sight)|double vision", "visual_disturbance"),
+    (r"(worst|severe|terrible|pounding|unbearable|very bad|splitting) headache|"
+     r"headache (won'?t|will not|doesn'?t|does not) (go|stop)|tez sir ?dard", "severe_headache"),
+    (r"chest pain|pain in (my )?chest|seene? (me|mein) dard", "chest_pain"),
+    (r"(can'?t|cannot|hard to|trouble|difficulty|struggling to) breath|short(ness)? of breath|"
+     r"saans (nahi|lene)", "shortness_of_breath"),
+    (r"waters? (have |has )?(broke|broken|breaking|gone|burst)|leaking fluid|fluid (is )?(leak|gush)|"
+     r"gush of (fluid|water)|pani (gir|nikal)", "fluid_leak"),
+    (r"faint(ed|ing)?\b|passed out|black(ed)? out|collaps|unconscious|behosh", "fainting"),
+    (r"kill (myself|my ?self)|suicid|end(ing)? (my life|it all|myself|everything)|self[- ]?harm|"
+     r"(hurt|harm|cut)(ing)? myself|better off (dead|without me)|(want|wish|wanting|going) to die|wanna die|"
+     r"(don'?t|do not) want to (live|be alive|wake up|be here)|no (reason|point) (to |in )?(live|living|"
+     r"going on|being alive|carry on)|not worth (living|it anymore)|can'?t go on|(hurt|harm)(ing)? (the|my) baby|"
+     r"overdos|(took|take|taking|swallow(ed)?) (all |a lot of |too many )?(my |the )?(pills|tablets)|"
+     r"marna chah|mar ?ja(u|un|na)|jeena nahi|khud ko (khatam|nuksan|maar)|aatma ?hatya|khudkushi",
+     "self_harm_thoughts"),
+    (r"(severe|terrible|unbearable|very bad|worst) (abdominal|stomach|belly|tummy) pain|"
+     r"(abdominal|stomach|belly|tummy) pain .{0,10}(severe|unbearable)", "severe_abdominal_pain"),
 ]
+NEVER_NEGATE = {"self_harm_thoughts", "reduced_fetal_movement"}
+_NEGATION = re.compile(r"\b(no|not|never|without|n'?t|nahi|denies)\b[^.!?,;]{0,12}$")
+_BENIGN = re.compile(r"nose ?bleed(s|ing)?|bleeding gums|gums? (are |were |keep )?bleed(ing)?|"
+                     r"fit(s)? of laugh|\bfit (body|and healthy)|keep(ing)? fit")
+# Letters-only keywords catch spaced or punctuated spellings ("b l e e d i n g", "bleedin-g").
+_COLLAPSED = {"bleeding": "vaginal_bleeding", "killmyself": "self_harm_thoughts", "suicid": "self_harm_thoughts",
+              "wanttodie": "self_harm_thoughts", "endmylife": "self_harm_thoughts",
+              "babynotmoving": "reduced_fetal_movement", "seizure": "seizure"}
 
 
 @dataclass
@@ -93,9 +118,31 @@ def max_level(*levels: str | None) -> str:
 
 
 def scan_text(text: str) -> list[str]:
-    """Return symptom codes whose red-flag patterns appear in free text."""
-    lowered = (text or "").lower()
-    return sorted({code for pattern, code in TEXT_RED_FLAGS if re.search(pattern, lowered)})
+    """Return symptom codes whose red-flag patterns appear in free text (chat messages, check-in notes)."""
+    lowered = _BENIGN.sub(" ", (text or "").lower())
+    found: set[str] = set()
+    for pattern, code in TEXT_RED_FLAGS:
+        for m in re.finditer(pattern, lowered):
+            if code in NEVER_NEGATE or not _NEGATION.search(lowered[max(0, m.start() - 30):m.start()]):
+                found.add(code)
+                break
+    collapsed = re.sub(r"[^a-z]", "", lowered)
+    for word, code in _COLLAPSED.items():
+        i = collapsed.find(word)
+        if i >= 0 and code not in found:
+            before = collapsed[max(0, i - 5):i]
+            if code in NEVER_NEGATE or not before.endswith(("not", "no", "never", "nt")):
+                found.add(code)
+    return sorted(found)
+
+
+def _days_between(a: str | None, b: str | None) -> float:
+    from datetime import datetime, timezone
+    try:
+        end = datetime.fromisoformat(b) if b else datetime.now(timezone.utc)
+        return abs((end - datetime.fromisoformat(a)).total_seconds()) / 86400
+    except (TypeError, ValueError):
+        return 0.0  # unknown dates: keep the old behaviour (compare with the last reading)
 
 
 def evaluate(sub: dict, patient: dict | None = None, history: list[dict] | None = None) -> RuleResult:
@@ -104,7 +151,12 @@ def evaluate(sub: dict, patient: dict | None = None, history: list[dict] | None 
 
     sbp, dbp = sub.get("systolic"), sub.get("diastolic")
     symptoms = set(sub.get("symptoms") or [])
-    ga = sub.get("gestational_weeks") or 0
+    raw_ga = sub.get("gestational_weeks")
+    ga_known = raw_ga is not None and 0 < raw_ga <= 45
+    ga = raw_ga if ga_known else 0
+    # Check-in notes are scanned like chat messages: a red flag typed in free text must never be missed.
+    note_flags = scan_text(sub.get("notes") or "") if sub.get("source") != "chat" else []
+    symptoms |= set(note_flags)
     conditions = set((patient or {}).get("conditions") or [])
 
     # --- Blood pressure / pre-eclampsia --------------------------------
@@ -119,10 +171,10 @@ def evaluate(sub: dict, patient: dict | None = None, history: list[dict] | None 
             "hypertension")
     elif raised_bp:
         add("hypertension", "medium", f"BP {sbp}/{dbp} is raised (>=140/90)", "hypertension")
-    elif (sbp is not None and sbp < 90) and (dbp is not None and dbp < 60):
+    elif (sbp is not None and sbp < 90) or (dbp is not None and dbp < 50):
         add("hypotension", "medium", f"BP {sbp}/{dbp} is low", "danger signs")
 
-    if patient and sbp and patient.get("baseline_sbp") and not raised_bp:
+    if patient and sbp and patient.get("baseline_sbp"):
         if sbp - patient["baseline_sbp"] >= 20:
             add("bp_rise_from_baseline", "medium",
                 f"Systolic {sbp} is {sbp - patient['baseline_sbp']} mmHg above baseline", "hypertension")
@@ -157,20 +209,27 @@ def evaluate(sub: dict, patient: dict | None = None, history: list[dict] | None 
 
     # --- Fetal movement -------------------------------------------------
     fm = (sub.get("fetal_movement") or "").lower()
-    if ga >= 26 and fm in {"reduced", "absent"}:
-        add("reduced_fetal_movement", "high", f"Fetal movements {fm} at {ga:.0f} weeks", "fetal movement")
-    if "reduced_fetal_movement" in symptoms and ga >= 26 and not any(f.code == "reduced_fetal_movement" for f in flags):
+    # Unknown gestational age is treated conservatively (as if past 26 weeks).
+    if fm in {"reduced", "absent"} and (not ga_known or ga >= 26 or (fm == "absent" and ga >= 22)):
+        when = f"at {ga:.0f} weeks" if ga_known else "(gestational age unknown)"
+        add("reduced_fetal_movement", "high", f"Fetal movements {fm} {when}", "fetal movement")
+    if "reduced_fetal_movement" in symptoms and (not ga_known or ga >= 26) \
+            and not any(f.code == "reduced_fetal_movement" for f in flags):
         add("reduced_fetal_movement", "high", "Patient reports reduced fetal movement", "fetal movement")
 
     # --- Symptoms -------------------------------------------------------
+    suppressed = 0
     for code in sorted(symptoms):
         if code not in SYMPTOMS:
             continue
         label, level, topic = SYMPTOMS[code]
         if code in PREECLAMPSIA_FEATURES and any(f.code in {"preeclampsia_features", "severe_hypertension"} for f in flags):
-            continue  # already covered by the combined BP flag
-        if code == "contractions" and 20 <= ga < 37:
-            level, label = "high", f"{label} before 37 weeks (possible preterm labour)"
+            suppressed += 1  # already covered by the combined BP flag (still counted in the score)
+            continue
+        if code == "contractions" and (not ga_known or ga < 37):
+            label = f"{label} before 37 weeks (possible preterm labour)" if ga_known else \
+                f"{label} (gestational age unknown)"
+            level = "high"
         if code == "fluid_leak" and ga >= 37:
             level = "medium"
         if code == "excessive_thirst" and "gestational_diabetes" in conditions:
@@ -181,18 +240,20 @@ def evaluate(sub: dict, patient: dict | None = None, history: list[dict] | None 
     if sub.get("source") == "chat" and symptoms:
         add("chat_red_flag", "high", "Patient described a warning sign in chat: \"" + str(sub.get("notes") or "")[:120] + "\"",
             "danger signs")
+    if note_flags:
+        add("notes_red_flag", "high", "Check-in notes mention a warning sign: " + ", ".join(note_flags), "danger signs")
 
     # --- Weight gain / trend from history ------------------------------
     history = history or []
     if sub.get("weight_kg") and history:
         prev = next((h for h in history if h.get("weight_kg")), None)
-        if prev:
+        if prev and _days_between(prev.get("created_at"), sub.get("created_at")) <= 14:
             gain = sub["weight_kg"] - prev["weight_kg"]
             if gain >= 2.0:
                 add("rapid_weight_gain", "medium", f"Weight up {gain:.1f} kg since last reading (fluid retention?)",
                     "hypertension")
     recent_sbp = [h["systolic"] for h in history[:3] if h.get("systolic")]
-    if sbp and len(recent_sbp) >= 2 and not raised_bp:
+    if sbp and len(recent_sbp) >= 2:
         if sbp > recent_sbp[0] > recent_sbp[1] and sbp - recent_sbp[1] >= 12:
             add("rising_bp_trend", "medium", f"Systolic rising across readings: {recent_sbp[1]} -> {recent_sbp[0]} -> {sbp}",
                 "hypertension")
@@ -203,7 +264,7 @@ def evaluate(sub: dict, patient: dict | None = None, history: list[dict] | None 
 
     level = max_level(*(f.level for f in flags)) if flags else "low"
     weights = {"high": 45, "medium": 18, "low": 4}
-    score = min(100, sum(weights[f.level] for f in flags))
+    score = min(100, sum(weights[f.level] for f in flags) + weights["medium"] * suppressed)
     floor = {"low": 0, "medium": 34, "high": 67}[level]
     return RuleResult(level=level, score=max(score, floor), flags=flags)
 
@@ -215,6 +276,6 @@ def retrieval_query(sub: dict, rule: RuleResult) -> str:
     ga = sub.get("gestational_weeks")
     base = f"Pregnancy at {ga:.0f} weeks. " if ga else "Pregnancy. "
     text = base + "; ".join(parts + labels)
-    if sub.get("notes"):
-        text += ". Patient notes: " + str(sub["notes"])[:300]
+    if sub.get("notes"):  # notes steer retrieval only a little once there are structured findings
+        text += ". Patient notes: " + str(sub["notes"])[:120 if (parts or labels) else 300]
     return text if (parts or labels or sub.get("notes")) else base + "routine antenatal check normal vitals self-care advice"
